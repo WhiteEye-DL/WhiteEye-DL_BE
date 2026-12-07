@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/WhiteEye-DL/.github/main/profile/assets/banner.png" width="100%" alt="WhiteEye"/>
-
 # ⚙️ WhiteEye-DL_BE
 
 **거래별 위험점수 · 심사 큐 API**
