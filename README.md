@@ -4,7 +4,7 @@
 
 **거래별 위험점수 · 심사 큐 API**
 
-![기간](https://img.shields.io/badge/%EA%B8%B0%EA%B0%84-2026.12.08%20~%2012.18-0A0A0A?style=flat-square) ![역할](https://img.shields.io/badge/%EB%8B%B4%EB%8B%B9-%EC%84%9C%EB%B9%84%EC%8A%A4-FF5A4E?style=flat-square) ![branch](https://img.shields.io/badge/PR-dev%20%E2%86%90%20feat%2F-6B6B6B?style=flat-square)
+![기간](https://img.shields.io/badge/%EA%B8%B0%EA%B0%84-2026.12.08%20~%2012.18-0A0A0A?style=flat-square) ![역할](https://img.shields.io/badge/%EB%8B%B4%EB%8B%B9-%EC%84%9C%EB%B9%84%EC%8A%A4-FF5A4E?style=flat-square) ![branch](https://img.shields.io/badge/PR-main%20%E2%86%90%20feat%2F-6B6B6B?style=flat-square)
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![PyG](https://img.shields.io/badge/PyTorch%20Geometric-3C2179?style=flat-square&logo=pyg&logoColor=white)
 
@@ -99,7 +99,7 @@ cp .env.example .env     # .env는 커밋하지 않아요
 
 ## 🌿 브랜치 · PR
 
-- 기본 브랜치는 **`dev`**, `main` · `dev`는 **리뷰 승인 1명** 있어야 머지돼요.
+- 브랜치는 **`main` 하나**만 둬요. 작업 브랜치를 `main`에서 따서 PR로 합치고, **리뷰 승인 1명** 있어야 머지돼요.
 - 브랜치는 **`종류/이름/내용`** — 예: `feat/seongjin/queue-api`. 종류(`feat` `fix` `docs` `refactor`)대로 PR 라벨이 자동으로 붙어요.
 - 커밋 예: `feat: GET /queue 상위 K건 응답`
 - 전체 규칙: [GitHub 컨벤션](https://github.com/WhiteEye-DL/.github/blob/main/CONTRIBUTING.md)
