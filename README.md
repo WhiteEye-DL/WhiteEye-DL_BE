@@ -8,7 +8,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![PyG](https://img.shields.io/badge/PyTorch%20Geometric-3C2179?style=flat-square&logo=pyg&logoColor=white)
 
-[프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
+[모니터링 화면](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
 
 </div>
 
@@ -83,7 +83,7 @@ erDiagram
 | API | FastAPI | 제안 |
 | 모델 서빙 | PyTorch Geometric 체크포인트 로드 | 제안 |
 | DB | SQLite → 필요하면 PostgreSQL | 제안 |
-| 배포 | 미정 | — |
+| 배포 | 미정 (FE 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)) | — |
 
 > FE는 React + TypeScript로 정했습니다([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)). 나머지는 첫 회의에서 확정합니다.
 
