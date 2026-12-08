@@ -85,7 +85,7 @@ erDiagram
 | DB | SQLite → 필요하면 PostgreSQL | 제안 |
 | 배포 | 미정 | — |
 
-> 첫 회의에서 FE 방식(Vue / Streamlit)과 함께 확정합니다.
+> FE는 React + TypeScript로 정했습니다([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)). 나머지는 첫 회의에서 확정합니다.
 
 ## 🔑 환경 변수
 
