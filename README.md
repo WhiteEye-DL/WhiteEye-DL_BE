@@ -43,7 +43,7 @@ flowchart LR
 
 ## 🔌 API
 
-**FE 연동 기준은 [`docs/API.md` v2.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 가짜 데이터 기반 시안으로, BE API 연결을 준비 중이에요.
+**FE 연동 기준은 [`docs/API.md` v2.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -60,7 +60,7 @@ flowchart LR
 
 ## ▶️ 실행
 
-**한 줄로 (Docker Desktop 필요)** — Kafka · scorer · audit · API가 뜨고, 서빙 파일이 없으면 가짜 데이터로 만들어요.
+**한 줄로 (Docker Desktop 필요)** — Kafka · scorer · audit · API가 뜨고, 서빙 파일이 없으면 예시 데이터를 만들어 실행해요.
 
 ```bash
 docker compose up -d --build     # http://localhost:8000/api/days
@@ -75,18 +75,30 @@ docker compose down              # 데이터 볼륨을 유지한 채 끄기
 | `audit` | 소비 그룹 `whiteeye-audit` — alerts를 따로 읽어 `alert_log`(SQLite)에 기록 보관 |
 | `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 |
 
-`prep`은 서빙 파일이 없을 때 한 번 실행돼요. 기본 Compose는 하루 20건을 검토하며, 시연용 모델 점수 파일로 바꿀 때 `WHITEEYE_K=500`을 지정해요. 현재 `main`의 Compose는 BE 서비스까지 실행해요.
+`prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. 현재 `main`의 Compose는 BE 서비스까지 실행해요.
 
-**개발할 때 (코드를 고치며)**
+**로컬에서 개발할 때**
 
 ```bash
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # macOS · Linux는 .venv/bin/
-python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7         # 진짜 모델 파일 전까지 가짜 입력
-python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve   # 서빙 파일 5개
-docker compose up -d --wait kafka                                         # Kafka만
-WHITEEYE_DATA_DIR=data/serve WHITEEYE_SCORER_IN_APP=1 uvicorn whiteeye_be.api:app --port 8000   # scorer를 앱 안에서
-pytest -q                                                                # 테스트 (Kafka가 떠 있으면 Kafka 통합 테스트도)
+python -m venv .venv
 ```
+
+가상 환경은 PowerShell에서 `.\.venv\Scripts\Activate.ps1`, macOS·Linux에서 `source .venv/bin/activate`로 활성화해요.
+
+```bash
+python -m pip install -r requirements.txt
+python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7
+python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve
+docker compose up -d --wait kafka
+```
+
+로컬 API에서 scorer도 함께 실행하려면 PowerShell에서 `$env:WHITEEYE_SCORER_IN_APP = '1'`, macOS·Linux에서 `export WHITEEYE_SCORER_IN_APP=1`을 설정한 뒤 서버를 시작해요.
+
+```bash
+python -m uvicorn whiteeye_be.api:app --port 8000
+```
+
+테스트는 별도 터미널에서 가상 환경을 활성화한 뒤 `python -m pytest -q`로 실행해요. Kafka가 켜져 있으면 통합 테스트도 실행돼요.
 
 ## 🗄️ 데이터
 
@@ -98,6 +110,8 @@ pytest -q                                                                # 테�
 | 서빙 파일 5개 | `transactions · scores · rule_hits · close_queue · minute_counts` | 이 저장소 `build` |
 
 > 정답(`true_label`)과 정답 패턴 그룹 ID는 서빙 파일 · API 어디에도 넣지 않아요. 빌드가 버려요.
+
+버전이 붙은 전달 파일을 빌드에 사용할 때는 `--inputs` 폴더에 거래를 `raw.parquet`, 점수를 `scores.parquet`, 모의 규칙 결과를 `rule_hits.parquet` 이름으로 배치해요. `--out` 폴더에는 위 표의 서빙 파일이 생성돼요.
 
 ## 🧰 기술 스택
 
@@ -115,14 +129,14 @@ pytest -q                                                                # 테�
 ## 🔑 환경 변수
 
 ```bash
-cp .env.example .env     # .env는 커밋하지 않아요
+cp .env.example .env     # Compose 설정을 바꿀 때만 복사해요
 ```
 
 | 변수 | 뜻 | 기본값 |
 |---|---|---|
 | `WHITEEYE_DATA_DIR` | 서빙 파일 폴더 | `data/serve` |
 | `WHITEEYE_DB_PATH` | 의견 SQLite 파일 | `data/reviews.sqlite` |
-| `WHITEEYE_K` | 하루 검토 목록 건수 | 앱 `500` · Compose `20` |
+| `WHITEEYE_K` | 하루 검토 목록 건수 | 미설정 시 앱 `500` · Compose `20` |
 | `WHITEEYE_KAFKA` | Kafka 주소 | `localhost:9092` |
 | `WHITEEYE_SCORER_IN_APP` | `1`이면 scorer를 API 안에서 돌림 (개발용, compose에서는 끔) | `0` |
 | `WHITEEYE_AUDIT_DB` | audit 기록 SQLite | `data/audit.sqlite` |
@@ -130,7 +144,7 @@ cp .env.example .env     # .env는 커밋하지 않아요
 
 ## 🌿 브랜치 · PR
 
-- 브랜치는 **`main` 하나**만 둬요. 작업 브랜치를 `main`에서 따서 **PR로** 합쳐요 (직접 push 막힘, 승인은 필요 없음).
+- 기본 브랜치는 `main`이에요. 작업 브랜치에서 변경하고 PR로 `main`에 반영합니다.
 - 브랜치는 `종류/내용`(예: `feat/queue-api`) — 종류(`feat` `fix` `docs` `refactor`)대로 PR 라벨이 자동으로 붙어요.
 - PR 제목은 **`[종류/이름] 내용`** — 예: `[feat/seongjin] 대기열 상위 K건 API`
 - 커밋 예: `feat: GET /queue 상위 K건 응답`
