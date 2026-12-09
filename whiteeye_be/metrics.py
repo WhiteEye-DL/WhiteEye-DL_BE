@@ -12,8 +12,8 @@ class Metrics:
     def __init__(self):
         r = self.registry = CollectorRegistry()
         self.replay_t = Gauge("whiteeye_replay_t_seconds", "재생 시각 (unix 초)", registry=r)
-        self.lag = Gauge("whiteeye_watermark_lag_seconds", "처리 지연 (실제 초) = (t - watermark) / 속도", registry=r)
-        self.lag_hist = Histogram("whiteeye_watermark_lag_hist_seconds", "mark를 받을 때마다 관측한 처리 지연 (실제 초)",
+        self.lag = Gauge("whiteeye_watermark_lag_seconds", "처리 확인을 기다리는 가장 오래된 창의 대기 시간 (실제 초)", registry=r)
+        self.lag_hist = Histogram("whiteeye_watermark_lag_hist_seconds", "재생 및 마감 확인 대기 중 틱마다 관측한 처리 지연 (실제 초)",
                                   buckets=LAG_BUCKETS, registry=r)
         self.published = Counter("whiteeye_txn_published", "transactions로 보낸 거래 수", registry=r)
         self.received = Counter("whiteeye_alerts_received", "alerts에서 받은 경보 수 (중복 포함)", registry=r)
