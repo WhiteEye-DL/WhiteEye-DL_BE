@@ -1,0 +1,43 @@
+groups:
+  - name: whiteeye_compliance
+    rules:
+      - alert: WhiteEyeRuleOutsideUnreviewed
+        expr: |
+          (whiteeye_rule_outside{sample="false"} > 0)
+          and on (day, sample) (whiteeye_rule_outside_reviewed{sample="false"} == 0)
+          and on (day, sample) (time() - whiteeye_review_day_closed_timestamp_seconds{sample="false"} >= 3600)
+        labels:
+          team: compliance
+          severity: ticket
+        annotations:
+          summary: '{{ $labels.day }} 목록 밖 규칙 경보 {{ $value }}건이 아직 검토되지 않음'
+
+      - alert: WhiteEyePendingAfterClose
+        expr: whiteeye_queue_pending{sample="false"} > 0
+        for: 2m
+        labels:
+          team: compliance
+          severity: ticket
+        annotations:
+          summary: '{{ $labels.day }} 마감 목록 미검토 {{ $value }}건'
+
+      - alert: WhiteEyeShortReasons
+        expr: |
+          whiteeye_review_reason_short{sample="false", opinion="exclude"}
+          and (delta(whiteeye_review_reason_short{sample="false", opinion="exclude"}[5m]) > 0)
+        labels:
+          team: compliance
+          severity: ticket
+        annotations:
+          summary: '제외 사유가 5자 미만인 의견 {{ $value }}건'
+
+  - name: whiteeye_operations
+    rules:
+      - alert: WhiteEyeScorerLag
+        expr: whiteeye_watermark_lag_seconds > 300
+        for: 1m
+        labels:
+          team: ops
+          severity: page
+        annotations:
+          summary: 'scorer 처리 지연이 300초를 넘음'

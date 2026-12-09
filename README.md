@@ -128,7 +128,15 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 | 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트와 실제 Kafka 통합 테스트) |
 | 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
 | 관측 | Prometheus 3.16 (SLO 기록 규칙 · burn rate 알림, promtool 단위 테스트) · Grafana 13.4 · kafka-exporter |
-| 다음 단계 | Alertmanager → 슬랙 · 준법감시 대시보드 |
+| 준법감시 · 업무 알림 | Grafana · Prometheus · Alertmanager (Slack 웹훅 연결 가능) |
+
+### 준법감시 대시보드
+
+Compose 실행 후 [Grafana 준법감시](http://localhost:3000/d/whiteeye-compliance)에서 확정 경보 대비 제외율, 미검토 목록, 의견 사유와 검토 시간을 확인할 수 있어요. 실제 재생에서 마감한 거래를 집계하고, 한 거래에 의견이 여러 건이면 제외율에는 최신 의견을 적용해요.
+
+예시 데이터가 필요하면 `docker compose exec api python -m whiteeye_be.seed_reviews --days 7 --seed 7`을 실행하세요. 대시보드에서 실제와 예시를 선택할 수 있어요.
+
+Slack을 연결하려면 `.env`의 `SLACK_WEBHOOK_URL`에 업무 채널 웹훅, `SLACK_OPS_WEBHOOK_URL`에 운영 채널 웹훅을 넣고 `docker compose up -d alertmanager`를 실행하세요. 예시 데이터는 Slack 알림 규칙에 포함되지 않아요.
 
 > FE는 React + TypeScript([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)), 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)
 
