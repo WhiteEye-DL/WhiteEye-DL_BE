@@ -163,7 +163,7 @@ cp .env.example .env     # Compose 설정을 바꿀 때만 복사해요
 
 - 기본 브랜치는 `main`이에요. 작업 브랜치에서 변경하고 PR로 `main`에 반영합니다.
 - 브랜치는 `종류/내용`(예: `feat/queue-api`) — 종류(`feat` `fix` `docs` `refactor`)대로 PR 라벨이 자동으로 붙어요.
-- PR 제목은 **`[종류/이름] 내용`** — 예: `[feat/seongjin] 대기열 상위 K건 API`
+- PR 제목은 **`[종류/작성자] 변경 내용`** 형식을 사용해요.
 - 커밋 예: `feat: GET /queue 상위 K건 응답`
 - 전체 규칙: [GitHub 컨벤션](https://github.com/WhiteEye-DL/.github/blob/main/CONTRIBUTING.md)
 
