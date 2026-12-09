@@ -52,6 +52,9 @@ class RelatedIndex:
         self.t = t
         self.ts = t["timestamp"].to_numpy()
         self.pos_of = {tx: i for i, tx in enumerate(t["tx_id"])}
+        # 허브 계좌는 닿는 행이 수만 개라 행마다 DataFrame에 묻지 않고 배열로 읽는다
+        self.snd = t["sender"].to_numpy()
+        self.rcv = t["receiver"].to_numpy()
         by_acct: dict[str, list[int]] = {}
         for i, (s, r) in enumerate(zip(t["sender"], t["receiver"])):
             by_acct.setdefault(s, []).append(i)
@@ -85,12 +88,11 @@ class RelatedIndex:
         for hop in range(1, settings.hops + 1):
             nxt: set[str] = set()
             for acct in frontier:
-                for i in self._touching(acct, lo, hi):
-                    i = int(i)
+                for i in self._touching(acct, lo, hi).tolist():
                     if i == p or i in hop_of:
                         continue
                     hop_of[i] = hop
-                    for other in (self.t.at[i, "sender"], self.t.at[i, "receiver"]):
+                    for other in (self.snd[i], self.rcv[i]):
                         if other not in visited:
                             nxt.add(other)
             visited |= nxt
