@@ -43,6 +43,7 @@
 | `sender`, `receiver` | 계좌 ID = 은행 + 계좌 (AI 저장소 공통 규칙) |
 | `score` | 모델 raw score(로짓 · margin). 확률로 포화시키지 않은 값. 화면에서는 「검토 우선순위용 · 확정 판정 아님」 |
 | `rank` | 그날 순위. 잠정 목록에서는 지금까지 처리된 거래 중 순위, 마감 후에는 `rank_in_day` |
+| (주의) | 관련 거래에는 점수 파일에 없는 거래가 많다. 그런 거래는 `score` · `rank`가 `null`이다 |
 | `rule_hits` | 걸린 모의 규칙과 사유. 없으면 `[]`. 모의 규칙은 은행의 실제 규칙이 아님 |
 | `criteria` | 심사 기준 ①~④ 중 해당하는 번호(거래 시각 이전 24시간만 봄) |
 | `cluster_id` | 관측 연결 묶음. 마감 전에는 `null` |
@@ -157,4 +158,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | 버전 | 날짜 | 작성자 | 수정 사항 |
 |---|---|---|---|
 | v1 | 2026-12-09 | 이성진 | 첫 계약 — Row · Snapshot · REST · Evidence · Review · WebSocket, Kafka 처리 완료 시각 |
-| **v2** | 2026-12-09 | 이성진 | 검토 목록 (가) 통합 위험 상위 K로 변경(규칙은 `rule_hits` 표시, 목록 밖 규칙 경보 분리) · 거래 ID `tx_id`, 점수 `score`(raw) · `rank` · 모델 파일 규격(AI 저장소 이름) · Evidence → Related(`method`) · 의견 이력 · 모델 카드 · mock 파일 |
+| v2 | 2026-12-09 | 이성진 | 검토 목록 (가) 통합 위험 상위 K로 변경(규칙은 `rule_hits` 표시, 목록 밖 규칙 경보 분리) · 거래 ID `tx_id`, 점수 `score`(raw) · `rank` · 모델 파일 규격(AI 저장소 이름) · Evidence → Related(`method`) · 의견 이력 · 모델 카드 · mock 파일 |
+| **v2.1** | 2026-12-09 | 이성진 | 관련 거래 Row의 `score` · `rank`는 점수 파일에 없는 거래면 `null` (구현 반영) |
