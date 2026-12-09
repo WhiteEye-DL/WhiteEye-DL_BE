@@ -1,0 +1,374 @@
+{
+  "type": "snapshot",
+  "day": "2022-09-09",
+  "t": "2022-09-10T00:00:00",
+  "processed_until": "2022-09-10T00:00:00",
+  "lag_seconds": 0,
+  "playing": false,
+  "speed": 10,
+  "closed": true,
+  "k": 500,
+  "model_run_id": "lgbm-rel-v1-s42",
+  "processed": 431876,
+  "queue_status": "confirmed",
+  "queue_top": [
+    {
+      "tx_id": "4100037",
+      "timestamp": "2022-09-09T04:25:00",
+      "sender": "093-8018B8FF",
+      "receiver": "019-803031D0",
+      "amount_usd": 3664.62,
+      "payment_format": "Cash",
+      "score": 7.901,
+      "rank": 1,
+      "rule_hits": [],
+      "criteria": [],
+      "cluster_id": "G7",
+      "review": {
+        "opinion": "investigate",
+        "created_at": "2026-12-09T15:01:11"
+      }
+    },
+    {
+      "tx_id": "4100074",
+      "timestamp": "2022-09-09T02:15:00",
+      "sender": "021-80D95A94",
+      "receiver": "017-803F62F8",
+      "amount_usd": 15896.57,
+      "payment_format": "Cash",
+      "score": 7.8,
+      "rank": 2,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [],
+      "cluster_id": "G1",
+      "review": {
+        "opinion": "priority_report",
+        "created_at": "2026-12-09T15:02:11"
+      }
+    },
+    {
+      "tx_id": "4100111",
+      "timestamp": "2022-09-09T04:18:00",
+      "sender": "063-8049DBCD",
+      "receiver": "079-803C4F43",
+      "amount_usd": 9547.2,
+      "payment_format": "Wire",
+      "score": 7.675,
+      "rank": 3,
+      "rule_hits": [
+        {
+          "rule_id": "R-02",
+          "reason": "24시간 내 잦은 송금"
+        },
+        {
+          "rule_id": "R-05",
+          "reason": "고액 기준 바로 아래 금액 반복"
+        }
+      ],
+      "criteria": [
+        2,
+        4
+      ],
+      "cluster_id": "G2",
+      "review": null
+    },
+    {
+      "tx_id": "4100148",
+      "timestamp": "2022-09-09T18:03:00",
+      "sender": "089-8069736B",
+      "receiver": "073-80DAED60",
+      "amount_usd": 14299.12,
+      "payment_format": "Credit Card",
+      "score": 7.578,
+      "rank": 4,
+      "rule_hits": [],
+      "criteria": [],
+      "cluster_id": "G3",
+      "review": {
+        "opinion": "exclude",
+        "created_at": "2026-12-09T15:04:11"
+      }
+    },
+    {
+      "tx_id": "4100185",
+      "timestamp": "2022-09-09T02:36:00",
+      "sender": "048-80FD7FE4",
+      "receiver": "053-80E5CD98",
+      "amount_usd": 1272.51,
+      "payment_format": "Cheque",
+      "score": 7.458,
+      "rank": 5,
+      "rule_hits": [],
+      "criteria": [
+        4
+      ],
+      "cluster_id": "G1",
+      "review": null
+    },
+    {
+      "tx_id": "4100222",
+      "timestamp": "2022-09-09T17:36:00",
+      "sender": "050-80AE2484",
+      "receiver": "098-80B34A94",
+      "amount_usd": 7804.37,
+      "payment_format": "Credit Card",
+      "score": 7.343,
+      "rank": 6,
+      "rule_hits": [],
+      "criteria": [],
+      "cluster_id": "G5",
+      "review": null
+    },
+    {
+      "tx_id": "4100259",
+      "timestamp": "2022-09-09T22:42:00",
+      "sender": "018-801F1010",
+      "receiver": "099-809E84DB",
+      "amount_usd": 12411.32,
+      "payment_format": "Credit Card",
+      "score": 7.274,
+      "rank": 7,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [
+        1
+      ],
+      "cluster_id": "G8",
+      "review": null
+    },
+    {
+      "tx_id": "4100296",
+      "timestamp": "2022-09-09T05:39:00",
+      "sender": "024-80FCC554",
+      "receiver": "017-806FB8ED",
+      "amount_usd": 9267.08,
+      "payment_format": "Wire",
+      "score": 7.14,
+      "rank": 8,
+      "rule_hits": [],
+      "criteria": [
+        1
+      ],
+      "cluster_id": "G3",
+      "review": null
+    },
+    {
+      "tx_id": "4100333",
+      "timestamp": "2022-09-09T12:35:00",
+      "sender": "045-80461B2E",
+      "receiver": "065-808E8D34",
+      "amount_usd": 19019.48,
+      "payment_format": "Wire",
+      "score": 7.018,
+      "rank": 9,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [],
+      "cluster_id": "G3",
+      "review": null
+    },
+    {
+      "tx_id": "4100370",
+      "timestamp": "2022-09-09T21:14:00",
+      "sender": "011-80F84D08",
+      "receiver": "085-805D5C0B",
+      "amount_usd": 3772.36,
+      "payment_format": "Cash",
+      "score": 6.916,
+      "rank": 10,
+      "rule_hits": [],
+      "criteria": [],
+      "cluster_id": "G12",
+      "review": null
+    },
+    {
+      "tx_id": "4100407",
+      "timestamp": "2022-09-09T19:41:00",
+      "sender": "096-801BA4F4",
+      "receiver": "068-80C8E5E3",
+      "amount_usd": 9067.28,
+      "payment_format": "Credit Card",
+      "score": 6.822,
+      "rank": 11,
+      "rule_hits": [
+        {
+          "rule_id": "R-02",
+          "reason": "24시간 내 잦은 송금"
+        },
+        {
+          "rule_id": "R-05",
+          "reason": "고액 기준 바로 아래 금액 반복"
+        }
+      ],
+      "criteria": [],
+      "cluster_id": "G4",
+      "review": null
+    },
+    {
+      "tx_id": "4100444",
+      "timestamp": "2022-09-09T14:10:00",
+      "sender": "024-80AE1B83",
+      "receiver": "086-801AEB30",
+      "amount_usd": 742.87,
+      "payment_format": "Cash",
+      "score": 6.685,
+      "rank": 12,
+      "rule_hits": [],
+      "criteria": [
+        1
+      ],
+      "cluster_id": "G2",
+      "review": null
+    }
+  ],
+  "n_rule_hits": 812,
+  "n_rule_in_queue": 64,
+  "n_rule_outside": 748,
+  "rule_outside_recent": [
+    {
+      "tx_id": "4109001",
+      "timestamp": "2022-09-09T04:06:00",
+      "sender": "053-80878E37",
+      "receiver": "071-8052A814",
+      "amount_usd": 15127.17,
+      "payment_format": "Cash",
+      "score": -189.652,
+      "rank": 1797,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [
+        1,
+        3
+      ],
+      "cluster_id": "G5",
+      "review": null
+    },
+    {
+      "tx_id": "4109005",
+      "timestamp": "2022-09-09T21:07:00",
+      "sender": "059-80660D31",
+      "receiver": "071-805B6732",
+      "amount_usd": 13382.84,
+      "payment_format": "ACH",
+      "score": -204.15,
+      "rank": 1929,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [
+        2,
+        4
+      ],
+      "cluster_id": "G7",
+      "review": null
+    },
+    {
+      "tx_id": "4109002",
+      "timestamp": "2022-09-09T22:54:00",
+      "sender": "043-80BBC013",
+      "receiver": "031-80B61DCE",
+      "amount_usd": 16280.34,
+      "payment_format": "Cash",
+      "score": -338.814,
+      "rank": 3153,
+      "rule_hits": [
+        {
+          "rule_id": "R-01",
+          "reason": "고액 송금 (USD 10,000 이상)"
+        }
+      ],
+      "criteria": [],
+      "cluster_id": "G10",
+      "review": null
+    },
+    {
+      "tx_id": "4109004",
+      "timestamp": "2022-09-09T14:51:00",
+      "sender": "054-80BAB18E",
+      "receiver": "020-8070E070",
+      "amount_usd": 1047.81,
+      "payment_format": "Cheque",
+      "score": -361.15,
+      "rank": 3356,
+      "rule_hits": [
+        {
+          "rule_id": "R-03",
+          "reason": "보낸 통화와 받은 통화가 다름"
+        }
+      ],
+      "criteria": [
+        1,
+        2
+      ],
+      "cluster_id": "G11",
+      "review": null
+    },
+    {
+      "tx_id": "4109003",
+      "timestamp": "2022-09-09T07:52:00",
+      "sender": "061-80741732",
+      "receiver": "035-80FC4DE6",
+      "amount_usd": 3618.38,
+      "payment_format": "ACH",
+      "score": -414.69,
+      "rank": 3843,
+      "rule_hits": [
+        {
+          "rule_id": "R-02",
+          "reason": "24시간 내 잦은 송금"
+        }
+      ],
+      "criteria": [
+        3
+      ],
+      "cluster_id": "G4",
+      "review": null
+    },
+    {
+      "tx_id": "4109000",
+      "timestamp": "2022-09-09T19:24:00",
+      "sender": "029-808127ED",
+      "receiver": "054-80BA73A1",
+      "amount_usd": 4627.85,
+      "payment_format": "Credit Card",
+      "score": -443.06,
+      "rank": 4101,
+      "rule_hits": [
+        {
+          "rule_id": "R-02",
+          "reason": "24시간 내 잦은 송금"
+        }
+      ],
+      "criteria": [
+        4
+      ],
+      "cluster_id": "G8",
+      "review": null
+    }
+  ],
+  "n_clusters": 41,
+  "dropped": [
+    "4103111",
+    "4104420"
+  ]
+}

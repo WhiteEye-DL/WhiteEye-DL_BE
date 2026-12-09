@@ -1,0 +1,160 @@
+# API 계약 v2 (2026-12-09)
+
+화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
+
+- 주소: REST는 모두 `/api` 아래, 실시간 갱신은 WebSocket `/ws/replay`
+- 시각: ISO 8601, 시간대 없음 (`"2022-09-09T12:30:00"`). 합성 데이터의 시뮬레이션 시각입니다.
+- 거래 ID는 `tx_id`(AI 저장소 공통 코드와 같은 이름)
+- **정답(`true_label`)과 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**
+- 이 서비스는 과거 거래 재생 시연입니다. 실시간 탐지가 아닙니다.
+- 가짜 응답 예시는 [`docs/mock/`](mock/)에 있습니다. FE는 이 파일로 먼저 붙이면 됩니다.
+
+## 0. 오늘 검토 목록 — (가) 통합 목록
+
+- 그날 거래 전체를 **모델 위험 점수(`score`, raw)** 로 정렬한 **상위 K건**(기본 500)이 오늘 검토 목록입니다.
+- 정렬: `score` 내림차순 → 같으면 `tx_id` 오름차순 (`rank_in_day`와 같음)
+- 모의 규칙에 걸린 거래는 목록 안에서 `rule_hits`로 표시만 합니다. 규칙이 목록 자리를 차지하지 않습니다.
+- 규칙에 걸렸지만 상위 K에 못 든 거래는 **「목록 밖 규칙 경보」**로 따로 봅니다. 「AI가 조사 대상에서 뺐다」는 뜻이 아니며, 보고 의무 판단은 담당자 몫입니다.
+- 재생 중에는 「지금까지 처리된 거래」 중 상위 K가 **잠정 목록**, 24:00 마감 후 하루 전체 상위 K가 **확정 목록**입니다.
+
+## 1. 공통 모양
+
+### Row — 거래 한 건
+
+```json
+{
+  "tx_id": "4102331",
+  "timestamp": "2022-09-09T12:04:00",
+  "sender": "011-80A1B2C3",
+  "receiver": "0220-80D4E5F6",
+  "amount_usd": 18250.5,
+  "payment_format": "ACH",
+  "score": 6.412,
+  "rank": 7,
+  "rule_hits": [{"rule_id": "R-01", "reason": "고액 송금 (USD 10,000 이상)"}],
+  "criteria": [1, 3],
+  "cluster_id": "G2",
+  "review": {"opinion": "investigate", "created_at": "2026-12-09T15:02:11"}
+}
+```
+
+| 칸 | 뜻 |
+|---|---|
+| `sender`, `receiver` | 계좌 ID = 은행 + 계좌 (AI 저장소 공통 규칙) |
+| `score` | 모델 raw score(로짓 · margin). 확률로 포화시키지 않은 값. 화면에서는 「검토 우선순위용 · 확정 판정 아님」 |
+| `rank` | 그날 순위. 잠정 목록에서는 지금까지 처리된 거래 중 순위, 마감 후에는 `rank_in_day` |
+| `rule_hits` | 걸린 모의 규칙과 사유. 없으면 `[]`. 모의 규칙은 은행의 실제 규칙이 아님 |
+| `criteria` | 심사 기준 ①~④ 중 해당하는 번호(거래 시각 이전 24시간만 봄) |
+| `cluster_id` | 관측 연결 묶음. 마감 전에는 `null` |
+| `review` | 가장 최근 담당자 의견. 없으면 `null` |
+
+### Snapshot — 재생 상태 전체
+
+WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/snapshot_playing.json`](mock/snapshot_playing.json), [`mock/snapshot_closed.json`](mock/snapshot_closed.json)
+
+| 칸 | 뜻 |
+|---|---|
+| `type` | 항상 `"snapshot"` |
+| `day`, `t` | 재생일, 재생 시계 |
+| `processed_until` | Kafka로 처리가 끝난 시각. 목록 · 근거 · 건수는 **min(t, processed_until)** 까지만 반영 |
+| `lag_seconds` | `t − processed_until` (초). 「처리 지연」 표시용 |
+| `playing`, `speed`, `closed` | 재생 중 여부, 「1초 = N분」(`1` · `10` · `60`), 마감 여부 |
+| `k`, `model_run_id` | 목록 크기, 점수를 만든 모델 |
+| `processed` | 처리된 거래 수 |
+| `queue_status` | `"provisional"`(잠정) / `"confirmed"`(확정) |
+| `queue_top` | 목록 앞 50건 (Row) |
+| `n_rule_hits` | 지금까지 규칙에 걸린 거래 수 |
+| `n_rule_in_queue`, `n_rule_outside` | 그중 목록 안 / 목록 밖 |
+| `rule_outside_recent` | 목록 밖 규칙 경보 최근 50건 (Row) |
+| `n_clusters` | 관측 연결 묶음 수. 마감 전 `null` |
+| `dropped` | 잠정 목록에 나왔다가 확정에서 빠진 `tx_id` |
+
+## 2. REST
+
+| 메서드 · 경로 | 보내는 것 | 받는 것 (mock) | 오류 |
+|---|---|---|---|
+| `GET /api/days` | — | `["2022-09-09","2022-09-10"]` ([days](mock/days.json)) | — |
+| `POST /api/replay/load` | `{"day":"2022-09-09","start":"12:30"}` (`start` 생략 시 00:00) | Snapshot | 형식 틀림 422 |
+| `POST /api/replay/play` · `/pause` | — | Snapshot | — |
+| `POST /api/replay/speed` | `{"minutes_per_sec":60}` | Snapshot | 1 · 10 · 60 외 422 |
+| `GET /api/replay/state` | — | Snapshot | — |
+| `GET /api/days/{day}/queue` | — | 확정 목록 K건 ([queue](mock/queue.json)) | 마감 전 409 |
+| `GET /api/days/{day}/rule-outside` | — | 목록 밖 규칙 경보 ([rule_outside](mock/rule_outside.json)) | 마감 전 409 |
+| `GET /api/transactions/{tx_id}/related?m=10` | — | 관련 거래 ([related](mock/related.json)) | 없거나 아직 안 보이는 거래 404 (내용 없이) |
+| `POST /api/reviews` | `{"tx_id","opinion","reason"}` | Review, 201 | 사유 공백 · 잘못된 의견 422, 안 보이는 거래 404 |
+| `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
+| `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
+| `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
+
+### Queue · RuleOutside
+
+```json
+{ "day": "2022-09-09", "k": 500, "model_run_id": "lgbm-rel-v1-s42",
+  "n_rule_hits": 812, "n_rule_in_queue": 64, "n_rule_outside": 748, "n_clusters": 41,
+  "items": [Row] }
+```
+
+### Related — 관련 거래 (근거)
+
+```json
+{
+  "anchor": Row,
+  "related": [ { "row": Row, "rank": 1, "relation": "보낸 계좌가 2시간 전 받은 돈", "method": "simple_direct" } ],
+  "n_more": 4,
+  "visible_until": "2022-09-09T12:29:50"
+}
+```
+
+- `method`: `simple_direct`(직접 연결) · `simple_hop`(2단계) · `learned`(연구 3 모델). 화면과 발표에 어떤 방식인지 표시합니다.
+- 범위: 기준 거래의 보내는 · 받는 계좌에서 2단계 이웃, 기준 시각 ±24시간. **보이는 시각(`visible_until`)으로 먼저 자른 뒤** 상위 M건(기본 10). 넘치는 건수는 `n_more`.
+- `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 24:00.
+
+### Review — 담당자 의견
+
+`opinion`: `"priority_report"`(우선 보고 검토) · `"investigate"`(추가 조사) · `"exclude"`(제외). `reason`은 공백을 뺀 뒤 1자 이상.
+
+```json
+{
+  "id": 12, "tx_id": "4102331", "day": "2022-09-09",
+  "opinion": "exclude", "reason": "정기 급여 이체로 확인",
+  "related_tx_ids": ["4101876", "4102017"],
+  "visible_until": "2022-09-10T00:00:00",
+  "alert_received_at": "2026-12-09T14:58:40",
+  "created_at": "2026-12-09T15:02:11"
+}
+```
+
+- 같은 거래에 다시 저장하면 새 행이 쌓입니다(덮어쓰지 않음). 현재 의견은 가장 최근 것.
+- `day`, `related_tx_ids`, `visible_until`, `alert_received_at`은 서버가 채웁니다.
+
+## 3. WebSocket `/ws/replay`
+
+- 연결하자마자 현재 Snapshot을 한 번 보냅니다. 새로고침 · 재접속해도 같은 시각 · 같은 목록으로 돌아옵니다.
+- 그 뒤 1초 틱마다(재생 중이거나 상태가 바뀌었을 때) Snapshot을 모든 연결에 보냅니다. REST로 상태를 바꾸면 바로 보냅니다.
+- 화면에서 서버로 보내는 메시지는 없습니다. 조작은 REST로 합니다.
+- WebSocket이 안 되면 `GET /api/replay/state`를 1초마다 불러도 같은 결과입니다.
+
+## 4. 모델(AI) → 서비스 파일
+
+| 파일 | 열 | 비고 |
+|---|---|---|
+| `scores_<model_run_id>.parquet` | `tx_id, day, score, rank_in_day, model_run_id` | score는 raw. 동점은 tx_id 오름차순으로 순위 고정 |
+| `rule_hits_v<번호>.parquet` | `tx_id, rule_id, reason_text` | 모의 규칙 버전 고정. 기준모델 · 평가 담당 |
+| `related_<run_id>.parquet` (선택) | `anchor_tx_id, related_tx_id, rank, score, method` | 기준 시각 이전 거래만. 없으면 BE가 단순 방식으로 만듦 |
+| `model_card_<model_run_id>.json` | 모델명, 학습 기간, 데이터 버전, Val 지표, 생성 시각, 커밋 해시 | |
+
+- 서비스 파일에는 `true_label` · `split` · 정답 그룹 ID를 넣지 않습니다.
+- 원본 거래(금액 · 통화 · 계좌 · 지급 방식)는 데이터 담당의 공통 데이터에서 `tx_id`로 붙입니다.
+
+## 5. 운영 · 지표 (화면 밖)
+
+- `GET /metrics` — Prometheus 형식.
+
+---
+
+## 변경 이력
+
+| 버전 | 날짜 | 작성자 | 수정 사항 |
+|---|---|---|---|
+| v1 | 2026-12-09 | 이성진 | 첫 계약 — Row · Snapshot · REST · Evidence · Review · WebSocket, Kafka 처리 완료 시각 |
+| **v2** | 2026-12-09 | 이성진 | 검토 목록 (가) 통합 위험 상위 K로 변경(규칙은 `rule_hits` 표시, 목록 밖 규칙 경보 분리) · 거래 ID `tx_id`, 점수 `score`(raw) · `rank` · 모델 파일 규격(AI 저장소 이름) · Evidence → Related(`method`) · 의견 이력 · 모델 카드 · mock 파일 |

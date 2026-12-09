@@ -1,0 +1,31 @@
+"""서비스 설정값. 테스트는 작은 k를 쓴다."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
+
+# 화면의 「1초 = N분」 → 실제 1초에 흐르는 재생 초
+SPEEDS: dict[int, int] = {1: 60, 10: 600, 60: 3600}
+
+
+@dataclass(frozen=True)
+class Settings:
+    k: int = 500
+    hops: int = 2
+    window: timedelta = timedelta(hours=24)
+    related_limit: int = 10
+    hub_top_pct: float = 0.001
+    top_per_day_factor: int = 3
+    data_dir: Path = field(default_factory=lambda: Path("data/serve"))
+    db_path: Path = field(default_factory=lambda: Path("data/reviews.sqlite"))
+    tick_seconds: float = 1.0
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        return cls(
+            k=int(os.environ.get("WHITEEYE_K", 500)),
+            data_dir=Path(os.environ.get("WHITEEYE_DATA_DIR", "data/serve")),
+            db_path=Path(os.environ.get("WHITEEYE_DB_PATH", "data/reviews.sqlite")),
+        )
