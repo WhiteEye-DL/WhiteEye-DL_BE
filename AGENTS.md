@@ -64,9 +64,10 @@
 | 6 | API · WebSocket · 의견 저장 | #9 | 합쳐짐 |
 | 6b | Kafka 재생 통로 | #11 | 합쳐짐 |
 | 6c | compose 한 줄 실행 · scorer/audit 분리 | #12 | 합쳐짐 |
-| 6d | 관측 — SLO · 정합성 대조 · 운영 대시보드 · 개선 사례 | main 기준 PR | 열림 |
-| **6e** | **장애 복구 — scorer 죽였다 살려도 같은 결과 + 회고 — 다음 할 일** (`docs/운영_설계.md` B · C-4) | — | |
-| 6f~6i, 7~10 | compose · 관측 · 복구 · CI · 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
+| 6d | 관측 — SLO · 정합성 대조 · 운영 대시보드 · 개선 사례 | #14 | 합쳐짐 |
+| 6e | 장애 복구 — scorer 중단 후 확정 목록과 감사 로그 비교 | — | 검증 완료. [실험 회고](docs/postmortem_scorer.md) |
+| **6f** | **CI — PR에서 Kafka 통합 테스트 실행** | — | 다음 작업 |
+| 6g~6i, 7~10 | 준법감시 대시보드 · 업무 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
 - 목록 동점은 모델 `rank_in_day` 순 (tx_id 문자열 정렬 문제 회피)
@@ -89,7 +90,7 @@
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt     # Windows. macOS·Linux는 .venv/bin/
 docker compose up -d --wait kafka                                          # Kafka (Docker Desktop 필요)
-.venv/Scripts/pytest -q                                                    # 지금 81개 통과 (약 90초). Kafka가 꺼져 있으면 Kafka 테스트 2개는 건너뜀
+.venv/Scripts/pytest -q                                                    # 단위 79개, Kafka 통합 4개. Kafka가 꺼져 있으면 통합 테스트를 건너뜀
 bash scripts/check_rules.sh                                                # Prometheus 규칙 문법 + 알림 단위 테스트 (promtool, Docker)
 .venv/Scripts/python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7
 WHITEEYE_K=20 .venv/Scripts/python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve

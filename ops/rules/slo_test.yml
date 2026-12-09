@@ -60,3 +60,18 @@ tests:
             exp_annotations:
               summary: "정합성 깨짐 — 누락 · 미래 근거 · 마감 불일치 중 하나 이상"
               runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyeintegritybroken"
+
+  # 대기 상태: 수집은 계속되지만 재생 틱이 없으면 신선도 알림도 없어야 한다.
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}'
+        values: '0+0x40'
+      - series: 'whiteeye_watermark_lag_hist_seconds_count'
+        values: '0+0x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WhiteEyeFreshnessBurnFast
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: WhiteEyeFreshnessBurnSlow
+        exp_alerts: []

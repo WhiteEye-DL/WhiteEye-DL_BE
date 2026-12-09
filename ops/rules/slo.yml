@@ -3,19 +3,22 @@
 groups:
   - name: whiteeye-slo
     rules:
-      # 신선도: mark(틱)마다 관측한 처리 지연 중 5초를 넘은 비율
+      # 신선도: 관측이 있는 창에서 처리 지연 5초를 넘은 틱의 비율
       - record: whiteeye:freshness_bad_ratio:rate1m
         expr: |
           1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[1m]))
-               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[1m])), 1e-9))
+               / sum(rate(whiteeye_watermark_lag_hist_seconds_count[1m])))
+            and (sum(rate(whiteeye_watermark_lag_hist_seconds_count[1m])) > 0)
       - record: whiteeye:freshness_bad_ratio:rate5m
         expr: |
           1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[5m]))
-               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[5m])), 1e-9))
+               / sum(rate(whiteeye_watermark_lag_hist_seconds_count[5m])))
+            and (sum(rate(whiteeye_watermark_lag_hist_seconds_count[5m])) > 0)
       - record: whiteeye:freshness_bad_ratio:rate30m
         expr: |
           1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[30m]))
-               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[30m])), 1e-9))
+               / sum(rate(whiteeye_watermark_lag_hist_seconds_count[30m])))
+            and (sum(rate(whiteeye_watermark_lag_hist_seconds_count[30m])) > 0)
 
       # 의견 저장: 실패율 · p95
       - record: whiteeye:review_error_ratio:rate5m
