@@ -39,7 +39,7 @@ flowchart LR
 - 재생 중에는 그 시각까지 처리된 거래로 **잠정 목록**, 24:00 마감 때 **확정 목록**을 만들어요. 재생 속도와 상관없이 확정 목록은 같아요.
 - 거래를 열면 **그 시각까지의** 관련 거래(2단계 · ±24시간, 상위 10건)만 보여 줘요. 미래 거래는 근거로 쓰지 않아요.
 - 재생은 **Kafka를 거쳐요**: 재생 시계가 움직일 때마다 그 사이 거래와 시각 표지(mark)를 `transactions`로 보내고, scorer가 점수 있는 거래만 `alerts`로 넘기고, 서버는 **받은 경보만으로** 목록을 만들어요. 화면은 받은 시각 표지(watermark)까지만 써서, Kafka가 늦어도 미래 거래가 보이지 않아요. 같은 거래가 두 번 와도 한 번만 세요.
-- 관측, 장애 복구 검증, Kafka 통합 테스트의 CI 실행과 CD는 후속 작업이에요. [운영 설계](docs/운영_설계.md)
+- Prometheus·Grafana 관측은 [Task 6d](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/14)에서 추가합니다. 장애 복구 검증, Kafka 통합 테스트의 CI 실행과 CD는 후속 작업이에요. [운영 설계](docs/운영_설계.md)
 
 ## 🔌 API
 
@@ -75,7 +75,7 @@ docker compose down              # 데이터 볼륨을 유지한 채 끄기
 | `audit` | 소비 그룹 `whiteeye-audit` — alerts를 따로 읽어 `alert_log`(SQLite)에 기록 보관 |
 | `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 |
 
-`prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. 현재 `main`의 Compose는 BE 서비스까지 실행해요.
+`prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. [Task 6c](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/12)의 Compose 기본 구성은 Kafka·scorer·audit·API를 실행하고, Task 6d에 관측 구성이 추가됩니다.
 
 **로컬에서 개발할 때**
 
