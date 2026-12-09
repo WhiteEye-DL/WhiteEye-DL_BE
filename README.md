@@ -6,9 +6,9 @@
 
 ![기간](https://img.shields.io/badge/%EA%B8%B0%EA%B0%84-2026.12.08%20~%2012.18-0A0A0A?style=flat-square) ![역할](https://img.shields.io/badge/%EB%8B%B4%EB%8B%B9-%EC%84%9C%EB%B9%84%EC%8A%A4-FF5A4E?style=flat-square) ![branch](https://img.shields.io/badge/PR-main%20%E2%86%90%20feat%2F-6B6B6B?style=flat-square)
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![PyG](https://img.shields.io/badge/PyTorch%20Geometric-3C2179?style=flat-square&logo=pyg&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![Kafka](https://img.shields.io/badge/Kafka-231F20?style=flat-square&logo=apachekafka&logoColor=white)
 
-[모니터링 화면](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
+[모니터링 시안](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
 
 </div>
 
@@ -20,26 +20,30 @@ AI 저장소에서 미리 계산한 **거래별 위험점수**로 **오늘 검�
 
 ## 🏗️ 구조
 
-과거 거래를 시간순으로 **다시 흘려 보내는 재생 시연**이에요. 실시간 탐지가 아니고, 모델 점수는 AI 저장소에서 미리 계산한 파일을 읽어요.
+**과거 거래 재생 시연**을 위해 과거 거래를 시간순으로 흘려보내고 사전에 계산한 모델 점수 파일을 읽어요. 기본 Compose 실행은 예시 거래와 점수로 시작해요.
 
 ```mermaid
 flowchart LR
-  AI["🧪 AI 저장소<br/>scores · rule_hits · model card"] -->|build| SV[("📦 서빙 파일<br/>parquet 5개")]
-  SV --> RE["⏯️ 재생 엔진<br/>시각 t까지 계산"]
-  RE --> API["⚙️ FastAPI<br/>REST · WebSocket"]
-  API --> DB[("🗄️ 의견 SQLite<br/>덮어쓰지 않고 쌓음")]
-  API --> FE["🎨 FE<br/>流 거래 흐름 · 今 오늘 검토"]
+  INPUT["거래 · 모델 점수 · 모의 규칙"] -->|build| SV[("서빙 파일")]
+  SV --> RE["재생 엔진"]
+  SV --> SCORER["scorer"]
+  RE --> TX["Kafka transactions"]
+  TX --> SCORER --> ALERTS["Kafka alerts"]
+  ALERTS --> API["FastAPI REST · WebSocket"]
+  ALERTS --> AUDIT["audit"] --> LOG[("경보 기록 SQLite")]
+  API --> REVIEWS[("담당자 의견 SQLite")]
+  API -. 연동 준비 .-> FE["React 화면 시안"]
 ```
 
 - **오늘 검토 목록**: 그날 거래 중 모델 위험도 상위 K건(기본 500). 모의 규칙은 목록 자리를 차지하지 않고 거래 옆에 표시만 해요. 규칙에 걸렸지만 K 밖인 거래는 「목록 밖 규칙 경보」로 따로 보여요.
 - 재생 중에는 그 시각까지 처리된 거래로 **잠정 목록**, 24:00 마감 때 **확정 목록**을 만들어요. 재생 속도와 상관없이 확정 목록은 같아요.
 - 거래를 열면 **그 시각까지의** 관련 거래(2단계 · ±24시간, 상위 10건)만 보여 줘요. 미래 거래는 근거로 쓰지 않아요.
 - 재생은 **Kafka를 거쳐요**: 재생 시계가 움직일 때마다 그 사이 거래와 시각 표지(mark)를 `transactions`로 보내고, scorer가 점수 있는 거래만 `alerts`로 넘기고, 서버는 **받은 경보만으로** 목록을 만들어요. 화면은 받은 시각 표지(watermark)까지만 써서, Kafka가 늦어도 미래 거래가 보이지 않아요. 같은 거래가 두 번 와도 한 번만 세요.
-- 관측 · 장애 복구 · CI/CD 설계는 [`docs/운영_설계.md`](docs/운영_설계.md)에 있어요.
+- 관측, 장애 복구 검증, Kafka 통합 테스트의 CI 실행과 CD는 후속 작업이에요. [운영 설계](docs/운영_설계.md)
 
 ## 🔌 API
 
-**계약 전체는 [`docs/API.md`](docs/API.md)**, 응답 예시는 [`docs/mock/`](docs/mock/)에 있어요. FE는 mock으로 먼저 만들고 그대로 실제 서버에 붙이면 돼요(키 이름이 같은지 테스트로 확인해요).
+**FE 연동 기준은 [`docs/API.md` v2.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 가짜 데이터 기반 시안으로, BE API 연결을 준비 중이에요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -60,8 +64,8 @@ flowchart LR
 
 ```bash
 docker compose up -d --build     # http://localhost:8000/api/days
-docker compose ps                # 전부 healthy인지
-docker compose down -v           # 끄기 (-v: 데이터 볼륨까지 지움)
+docker compose ps                # Kafka · scorer · audit · API 상태 확인
+docker compose down              # 데이터 볼륨을 유지한 채 끄기
 ```
 
 | 서비스 | 하는 일 |
@@ -70,6 +74,8 @@ docker compose down -v           # 끄기 (-v: 데이터 볼륨까지 지움)
 | `scorer` | 소비 그룹 `whiteeye-scorer` — transactions → 점수 있는 거래만 alerts |
 | `audit` | 소비 그룹 `whiteeye-audit` — alerts를 따로 읽어 `alert_log`(SQLite)에 기록 보관 |
 | `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 |
+
+`prep`은 서빙 파일이 없을 때 한 번 실행돼요. 기본 Compose는 하루 20건을 검토하며, 시연용 모델 점수 파일로 바꿀 때 `WHITEEYE_K=500`을 지정해요. 현재 `main`의 Compose는 BE 서비스까지 실행해요.
 
 **개발할 때 (코드를 고치며)**
 
@@ -86,8 +92,8 @@ pytest -q                                                                # 테�
 
 | 파일 | 칸 | 만드는 곳 |
 |---|---|---|
-| `scores_<model_run_id>` | `tx_id · day · score(raw) · rank_in_day · model_run_id` | AI |
-| `rule_hits_v<번호>` | `tx_id · rule_id · reason_text` | 기준모델 · 평가 |
+| `scores_<model_run_id>.parquet` | `tx_id · day · score(raw) · rank_in_day · model_run_id` | AI |
+| `rule_hits_v<번호>.parquet` | `tx_id · rule_id · reason_text` | 기준모델 · 평가 |
 | 원본 거래 | `tx_id · timestamp · sender · receiver · amount_paid · payment_currency · amount_received · receiving_currency · payment_format` | 데이터 |
 | 서빙 파일 5개 | `transactions · scores · rule_hits · close_queue · minute_counts` | 이 저장소 `build` |
 
@@ -116,7 +122,7 @@ cp .env.example .env     # .env는 커밋하지 않아요
 |---|---|---|
 | `WHITEEYE_DATA_DIR` | 서빙 파일 폴더 | `data/serve` |
 | `WHITEEYE_DB_PATH` | 의견 SQLite 파일 | `data/reviews.sqlite` |
-| `WHITEEYE_K` | 하루 검토 목록 건수 | `500` |
+| `WHITEEYE_K` | 하루 검토 목록 건수 | 앱 `500` · Compose `20` |
 | `WHITEEYE_KAFKA` | Kafka 주소 | `localhost:9092` |
 | `WHITEEYE_SCORER_IN_APP` | `1`이면 scorer를 API 안에서 돌림 (개발용, compose에서는 끔) | `0` |
 | `WHITEEYE_AUDIT_DB` | audit 기록 SQLite | `data/audit.sqlite` |
