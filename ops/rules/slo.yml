@@ -1,0 +1,56 @@
+# SLO 기록 규칙 · burn rate 알림 (docs/운영_설계.md C-2)
+# SLO 기간은 「재생 1회」. 재생 하루가 10분 속도로 2분 24초라 창을 1m / 5m / 30m로 줄였다.
+groups:
+  - name: whiteeye-slo
+    rules:
+      # 신선도: mark(틱)마다 관측한 처리 지연 중 5초를 넘은 비율
+      - record: whiteeye:freshness_bad_ratio:rate1m
+        expr: |
+          1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[1m]))
+               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[1m])), 1e-9))
+      - record: whiteeye:freshness_bad_ratio:rate5m
+        expr: |
+          1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[5m]))
+               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[5m])), 1e-9))
+      - record: whiteeye:freshness_bad_ratio:rate30m
+        expr: |
+          1 - (sum(rate(whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}[30m]))
+               / clamp_min(sum(rate(whiteeye_watermark_lag_hist_seconds_count[30m])), 1e-9))
+
+      # 의견 저장: 실패율 · p95
+      - record: whiteeye:review_error_ratio:rate5m
+        expr: |
+          sum(rate(whiteeye_http_request_duration_seconds_count{route="/api/reviews",method="POST",status=~"5.."}[5m]))
+          / clamp_min(sum(rate(whiteeye_http_request_duration_seconds_count{route="/api/reviews",method="POST"}[5m])), 1e-9)
+      - record: whiteeye:review_p95_seconds:5m
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(whiteeye_http_request_duration_seconds_bucket{route="/api/reviews",method="POST"}[5m])))
+
+      # 오류 예산 1% (신선도 목표 99%). 14.4 · 6은 Google SRE 워크북 다중 창 burn rate 값
+      - alert: WhiteEyeFreshnessBurnFast
+        expr: |
+          whiteeye:freshness_bad_ratio:rate1m > (14.4 * 0.01)
+          and whiteeye:freshness_bad_ratio:rate5m > (14.4 * 0.01)
+        labels: {severity: page, team: ops}
+        annotations:
+          summary: "처리 신선도 오류 예산을 빠르게 쓰는 중 (1분 · 5분 모두 14.4배)"
+          runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyefreshnessburnfast"
+      - alert: WhiteEyeFreshnessBurnSlow
+        expr: |
+          whiteeye:freshness_bad_ratio:rate5m > (6 * 0.01)
+          and whiteeye:freshness_bad_ratio:rate30m > (6 * 0.01)
+        labels: {severity: ticket, team: ops}
+        annotations:
+          summary: "처리 신선도 오류 예산을 천천히 계속 쓰는 중 (5분 · 30분 모두 6배)"
+          runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyefreshnessburnslow"
+      # 정합성은 「늘 0」이 약속 — 하나라도 나오면 즉시. 중복으로 「온」 것은 최소 한 번 전달에서 정상이라 빼고
+      # (결과가 달라지면 close_mismatch로 잡힘) 대시보드 숫자로만 본다.
+      - alert: WhiteEyeIntegrityBroken
+        expr: |
+          max(whiteeye_reconcile_missing) > 0
+          or sum(increase(whiteeye_future_leak_total[5m])) > 0
+          or max(whiteeye_close_mismatch) > 0
+        labels: {severity: page, team: ops}
+        annotations:
+          summary: "정합성 깨짐 — 누락 · 미래 근거 · 마감 불일치 중 하나 이상"
+          runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyeintegritybroken"

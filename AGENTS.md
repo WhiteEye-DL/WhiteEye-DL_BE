@@ -63,9 +63,10 @@
 | 5 | 재생 엔진 | #8 | 열림 |
 | 6 | API · WebSocket · 의견 저장 | #9 (#8 위에 쌓음) | 열림 |
 | 6b | Kafka 재생 통로 | #11 (#9 위에 쌓음) | 열림 |
-| 6c | compose 한 줄 실행 · scorer/audit 분리 | #11 위에 쌓은 PR | 열림 |
-| **6d** | **관측 — SLO · 정합성 대조 · 운영 대시보드 — 다음 할 일** (`docs/운영_설계.md` B · C) | — | |
-| 6e~6i, 7~10 | compose · 관측 · 복구 · CI · 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
+| 6c | compose 한 줄 실행 · scorer/audit 분리 | #12 (#11 위에 쌓음) | 열림 |
+| 6d | 관측 — SLO · 정합성 대조 · 운영 대시보드 · 개선 사례 | #12 위에 쌓은 PR | 열림 |
+| **6e** | **장애 복구 — scorer 죽였다 살려도 같은 결과 + 회고 — 다음 할 일** (`docs/운영_설계.md` B · C-4) | — | |
+| 6f~6i, 7~10 | compose · 관측 · 복구 · CI · 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
 - 목록 동점은 모델 `rank_in_day` 순 (tx_id 문자열 정렬 문제 회피)
@@ -76,6 +77,10 @@
 - 6b: 엔진은 `step`(t 올리기) · `take_window`(보낼 창) · `apply`(받은 메시지)로 나뉨. 테스트는 `tests/pipeline.py`의 `Pump`로 메모리 통로를 동기로 비움. 메시지마다 `load`(재생 load마다 새 값)를 넣어 이전 재생의 늦은 메시지를 버림
 - 6c: compose의 `fe` 서비스는 FE가 API를 읽게 되는 Task 7에서 붙임(지금 FE는 시안). 가짜 데이터는 `prep` 컨테이너가 만들고, compose의 K 기본값은 20(실제 데이터는 `WHITEEYE_K=500`)
 - 6c: KafkaBus는 그룹이 있으면 자동 커밋을 끄고, mark 처리 뒤 flush → commit (최소 한 번 전달). scorer · audit 상태 확인은 심장 박동 파일(`whiteeye_be/health.py`)
+- 6d: 처리 지연 = 아직 mark가 안 돌아온 가장 오래된 창을 보낸 뒤 흐른 실제 초, **1초 틱마다** 관측(scorer가 멈춰도 지연이 보이게 — 6e 장애 시험의 근거). 정합성은 audit가 따로 대조(:9101), 미래 근거는 API가 응답 직전에 걸러 내며 셈, 마감 불일치는 마감 때 `close_queue` 파일과 비교
+- 6d: 대시보드 JSON은 손으로 고치지 말고 `scripts/make_ops_dashboard.py`를 고쳐 다시 생성
+- 6d 개선 사례 1(`docs/운영기록.md`): producer `max_batch_size` 16KB → 1MB로 하루 10만 건 · 1시간 속도에서 신선도 64% → 100%, 지연 최대 7.0초 → 0.0초. 측정 도구 `scripts/bench_pipeline.py`
+- **빌드가 하루 10만 건에서 9분 넘게 안 끝남**(`criteria_for`) — 실제 데이터 전에 반드시 고칠 것
 - 6b 측정(가짜 데이터, 1시간 속도): 틱당 약 121건 보내기 평균 74ms · 최대 143ms → 메시지 한 건씩 `await send`라 실제 데이터(틱당 약 1.8만 건)에서는 느릴 것. **6d 개선 사례 후보**(보내기를 묶어서)
 - 배포 대상 미정. CD(6h)는 저장소 변수 `DEPLOY_TARGET`(빈값=건너뜀 / `vm` / `render`)로 갈림. Render 무료는 Kafka를 못 올려서 전체 시연은 VM + compose 쪽이 유력
 
@@ -84,7 +89,8 @@
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt     # Windows. macOS·Linux는 .venv/bin/
 docker compose up -d --wait kafka                                          # Kafka (Docker Desktop 필요)
-.venv/Scripts/pytest -q                                                    # 지금 67개 통과 (약 60초). Kafka가 꺼져 있으면 Kafka 테스트 2개는 건너뜀
+.venv/Scripts/pytest -q                                                    # 지금 81개 통과 (약 90초). Kafka가 꺼져 있으면 Kafka 테스트 2개는 건너뜀
+bash scripts/check_rules.sh                                                # Prometheus 규칙 문법 + 알림 단위 테스트 (promtool, Docker)
 .venv/Scripts/python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7
 WHITEEYE_K=20 .venv/Scripts/python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve
 WHITEEYE_K=20 WHITEEYE_DATA_DIR=data/serve .venv/Scripts/uvicorn whiteeye_be.api:app --port 8000

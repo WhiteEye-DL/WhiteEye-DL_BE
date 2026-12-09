@@ -1,0 +1,62 @@
+# promtool test rules ops/rules/slo_test.yml  (scripts/check_rules.sh)
+rule_files:
+  - slo.yml
+evaluation_interval: 15s
+
+tests:
+  # 지연이 계속 5초를 넘음 → 2분 안에 빠른 소진 알림
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}'
+        values: '0+0x20'
+      - series: 'whiteeye_watermark_lag_hist_seconds_count'
+        values: '0+15x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WhiteEyeFreshnessBurnFast
+        exp_alerts:
+          - exp_labels: {severity: page, team: ops}
+            exp_annotations:
+              summary: "처리 신선도 오류 예산을 빠르게 쓰는 중 (1분 · 5분 모두 14.4배)"
+              runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyefreshnessburnfast"
+      - eval_time: 2m
+        alertname: WhiteEyeIntegrityBroken
+        exp_alerts: []
+
+  # 정상: 지연 전부 5초 이하, 정합성 0 → 아무 알림도 없음
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_watermark_lag_hist_seconds_bucket{le="5.0"}'
+        values: '0+15x40'
+      - series: 'whiteeye_watermark_lag_hist_seconds_count'
+        values: '0+15x40'
+      - series: 'whiteeye_reconcile_missing{run_id="whiteeye"}'
+        values: '0x40'
+      - series: 'whiteeye_future_leak_total{route="related"}'
+        values: '0x40'
+      - series: 'whiteeye_close_mismatch{day="2022-09-09"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WhiteEyeFreshnessBurnFast
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: WhiteEyeFreshnessBurnSlow
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: WhiteEyeIntegrityBroken
+        exp_alerts: []
+
+  # 누락 1건 → 정합성 알림 즉시
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_reconcile_missing{run_id="whiteeye"}'
+        values: '0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: WhiteEyeIntegrityBroken
+        exp_alerts:
+          - exp_labels: {severity: page, team: ops}
+            exp_annotations:
+              summary: "정합성 깨짐 — 누락 · 미래 근거 · 마감 불일치 중 하나 이상"
+              runbook_url: "https://github.com/WhiteEye-DL/WhiteEye-DL_BE/blob/main/docs/runbook.md#whiteeyeintegritybroken"

@@ -8,15 +8,18 @@ import asyncio
 import contextlib
 import dataclasses
 import re
+import time
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, field_validator
 
 from .bus import Bus, KafkaBus
 from .config import Settings
 from .contracts import load_serving
+from .metrics import Metrics
 from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
@@ -62,7 +65,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         if start_consumers:
             if settings.scorer_in_app:  # 로컬 개발용. compose에서는 scorer가 별도 컨테이너
                 tasks.append(asyncio.create_task(run_scorer(app.state.bus, scores_by_id(serving), settings.run_id)))
-            tasks.append(asyncio.create_task(run_receiver(app.state.bus, app.state.engine, settings.run_id,
+            tasks.append(asyncio.create_task(run_receiver(app.state.bus, handle, settings.run_id,
                                                           on_mark=lambda events: broadcast())))
             await asyncio.sleep(0.5)  # 받는 쪽이 끝 위치를 잡은 뒤 첫 창을 보냄
         await publish_pending()
@@ -77,6 +80,60 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
 
     app = FastAPI(title="WhiteEye BE", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    m = app.state.metrics = Metrics()
+
+    @app.middleware("http")
+    async def http_metrics(request: Request, call_next):
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")   # 경로 틀 — tx_id 값이 라벨에 들어가지 않게
+        if path != "/metrics":
+            m.http.labels(route=path, method=request.method, status=str(response.status_code)).observe(
+                time.perf_counter() - t0)
+        return response
+
+    @app.get("/metrics")
+    def metrics_endpoint():
+        return Response(generate_latest(m.registry), media_type=CONTENT_TYPE_LATEST)
+
+    def handle(msg: dict) -> list[str]:
+        """alerts에서 받은 메시지 하나 반영 + 지표"""
+        e = engine()
+        current = msg.get("load") == e.load_id
+        if current and msg.get("kind") == "alert":
+            m.received.inc()
+            if msg["tx_id"] in e.received.rows:
+                m.duplicate.inc()
+        t0 = time.perf_counter()
+        events = e.apply(msg)
+        if current and msg.get("kind") == "mark":
+            m.tick.labels(stage="apply").observe(time.perf_counter() - t0)
+            m.lag.set(e.lag_seconds())
+        if "closed" in events:
+            cq = app.state.serving.close_queue
+            want = set(cq.loc[cq["day"] == e.day, "tx_id"])
+            m.close_mismatch.labels(day=e.day).set(len(want ^ set(e.close.queue["tx_id"])))
+        return events
+
+    app.state.handle = handle
+
+    def observe_lag() -> None:
+        """틱마다 한 번 — 신선도 SLO의 SLI. 재생 중이거나 마감 mark를 기다리는 동안만"""
+        e = engine()
+        if e.playing or (e.close is None and e.t >= e.midnight):
+            lag = e.lag_seconds()
+            m.lag.set(lag)
+            m.lag_hist.observe(lag)
+
+    app.state.observe_lag = observe_lag
+
+    def drop_future(rows: list[dict], cut, route: str) -> list[dict]:
+        """응답 직전 마지막 확인 — 보이는 시각 뒤 행은 세고 뺀다 (통과 조건 ②를 운영 중에도)"""
+        ok = [r for r in rows if pd.Timestamp(r["timestamp"]) <= cut]
+        if len(ok) != len(rows):
+            m.future_leak.labels(route=route).inc(len(rows) - len(ok))
+        return ok
 
     # ---- 공통 ----
     def engine() -> ReplayEngine:
@@ -92,6 +149,9 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     def snapshot() -> dict:
         e = engine()
         s = e.snapshot()
+        cut = e.cut
+        s["queue_top"] = drop_future(s["queue_top"], cut, "snapshot")
+        s["rule_outside_recent"] = drop_future(s["rule_outside_recent"], cut, "snapshot")
         with_reviews(s["queue_top"], e.day)
         with_reviews(s["rule_outside_recent"], e.day)
         return s
@@ -99,17 +159,22 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     async def publish_pending() -> None:
         e = engine()
         while (w := e.take_window()) is not None:
-            await publish_window(app.state.bus, app.state.publisher, settings.run_id, *w)
+            t0 = time.perf_counter()
+            m.published.inc(await publish_window(app.state.bus, app.state.publisher, settings.run_id, *w))
+            m.tick.labels(stage="publish").observe(time.perf_counter() - t0)
+        m.replay_t.set(e.t.timestamp())
 
     async def broadcast() -> None:
         if not app.state.clients:
             return
+        t0 = time.perf_counter()
         msg = snapshot()
         for ws in list(app.state.clients):
             try:
                 await ws.send_json(msg)
             except Exception:
                 app.state.clients.discard(ws)
+        m.tick.labels(stage="broadcast").observe(time.perf_counter() - t0)
 
     def any_row(tx_id: str, rank: int | None) -> dict:
         t = app.state.txns_by_tx.loc[tx_id]
@@ -210,8 +275,9 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             anchor["cluster_id"] = cl.get(tx_id)
         return {
             "anchor": anchor,
-            "related": [{"row": any_row(i.tx_id, None), "rank": i.rank, "relation": i.relation, "method": i.method}
-                        for i in rel.items],
+            "related": [{"row": row, "rank": i.rank, "relation": i.relation, "method": i.method}
+                        for i, row in ((i, any_row(i.tx_id, None)) for i in rel.items)
+                        if drop_future([row], e.cut, "related")],
             "n_more": rel.n_more,
             "visible_until": e.cut.isoformat(),
         }
@@ -255,6 +321,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         while True:
             await asyncio.sleep(settings.tick_seconds)
             e = engine()
+            observe_lag()                  # 이번 틱을 보내기 전, 지난 틱들이 얼마나 밀렸나
             if e.playing:
                 e.step(settings.tick_seconds)
                 await publish_pending()   # 화면 갱신은 mark를 받았을 때(run_receiver → broadcast)

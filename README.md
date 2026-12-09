@@ -69,7 +69,10 @@ docker compose down -v           # 끄기 (-v: 데이터 볼륨까지 지움)
 | `kafka` | 메시지 통로 (KRaft 단일 노드) |
 | `scorer` | 소비 그룹 `whiteeye-scorer` — transactions → 점수 있는 거래만 alerts |
 | `audit` | 소비 그룹 `whiteeye-audit` — alerts를 따로 읽어 `alert_log`(SQLite)에 기록 보관 |
-| `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 |
+| `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 · `/metrics` |
+| `prometheus` · `grafana` · `kafka-exporter` | 관측. Grafana http://localhost:3000 「WhiteEye 운영」(로그인 없이 보기), Prometheus :9090 |
+
+관측 설계 · SLO · 알림은 [`docs/운영_설계.md`](docs/운영_설계.md), 알림 대응은 [`docs/runbook.md`](docs/runbook.md), 측정 · 개선 기록은 [`docs/운영기록.md`](docs/운영기록.md).
 
 **개발할 때 (코드를 고치며)**
 
@@ -102,7 +105,8 @@ pytest -q                                                                # 테�
 | 저장 | SQLite (의견 · 이력) |
 | 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트) |
 | 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
-| 다음 단계 | Prometheus · Grafana · Alertmanager |
+| 관측 | Prometheus 3.16 (SLO 기록 규칙 · burn rate 알림, promtool 단위 테스트) · Grafana 13.4 · kafka-exporter |
+| 다음 단계 | Alertmanager → 슬랙 · 준법감시 대시보드 |
 
 > FE는 React + TypeScript([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)), 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)
 

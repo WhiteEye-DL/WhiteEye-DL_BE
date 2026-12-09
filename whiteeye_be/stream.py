@@ -92,10 +92,11 @@ async def run_scorer(bus: Bus, scores: dict[str, dict], run_id: str, group: str 
             await bus.send(out_topic, o.get("tx_id"), o)
 
 
-async def run_receiver(bus: Bus, engine, run_id: str,
+async def run_receiver(bus: Bus, handle: Callable[[dict], list[str]], run_id: str,
                        on_mark: Callable[[list[str]], Awaitable[None]] | None = None) -> None:
+    """handle: engine.apply 또는 지표까지 다는 api의 handle"""
     async for m in bus.consume(alerts_topic(run_id), None):
-        events = engine.apply(m)
+        events = handle(m)
         if m.get("kind") == "mark" and on_mark is not None:
             await on_mark(events)
 
