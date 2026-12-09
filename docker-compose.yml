@@ -1,4 +1,13 @@
-# Task 6b: Kafka만. scorer · audit · api · fe · 관측 도구는 6c~6g에서 붙는다 (docs/운영_설계.md)
+# 한 줄 실행: docker compose up -d   (관측 도구는 6d · 6g, 화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
+x-be: &be
+  build: .
+  image: whiteeye-be:local
+  environment: &be-env
+    WHITEEYE_K: ${WHITEEYE_K:-20}          # 가짜 데이터는 하루 약 3천 건이라 20. 실제 데이터는 500
+    WHITEEYE_RUN_ID: ${WHITEEYE_RUN_ID:-whiteeye}
+  volumes:
+    - whiteeye-data:/data
+
 services:
   kafka:
     image: apache/kafka:4.3.1
@@ -24,3 +33,52 @@ services:
       interval: 5s
       timeout: 10s
       retries: 20
+
+  # 서빙 파일이 없으면 가짜 데이터로 만든다 (실제 데이터는 /data/serve에 넣으면 건너뜀)
+  prep:
+    <<: *be
+    command: >
+      sh -c "test -f /data/serve/scores.parquet ||
+             (python -m whiteeye_be.fake_data --out /data/fake_inputs --seed 7 &&
+              python -m whiteeye_be.build --inputs /data/fake_inputs --out /data/serve)"
+    restart: "no"
+
+  scorer:
+    <<: *be
+    command: python -m whiteeye_be.scorer
+    depends_on:
+      kafka: {condition: service_healthy}
+      prep: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-m", "whiteeye_be.health", "scorer"]
+      interval: 10s
+      retries: 6
+    restart: unless-stopped
+
+  audit:
+    <<: *be
+    command: python -m whiteeye_be.audit
+    depends_on:
+      kafka: {condition: service_healthy}
+      prep: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-m", "whiteeye_be.health", "audit"]
+      interval: 10s
+      retries: 6
+    restart: unless-stopped
+
+  api:
+    <<: *be
+    ports:
+      - "8000:8000"
+    depends_on:
+      kafka: {condition: service_healthy}
+      prep: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/days', timeout=3)"]
+      interval: 10s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  whiteeye-data:

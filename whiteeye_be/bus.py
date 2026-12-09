@@ -57,14 +57,20 @@ class MemoryBus:
         group = group or f"_anon{id(object())}"
         self._pos[(topic, group)] = len(self._log[topic])  # 그룹 없음 = 지금부터
         while True:
-            for m in self.poll(topic, group):
-                yield m
+            start = self._pos[(topic, group)]
+            for i, m in enumerate(self.poll(topic, group)):
+                yield {**m, "_offset": start + i}
             self._new.clear()
             await self._new.wait()
 
 
 class KafkaBus:
-    """aiokafka. 그룹이 있으면 커밋한 offset부터(처음이면 earliest), 그룹이 없으면 지금 끝부터 읽는다."""
+    """aiokafka. 그룹이 있으면 커밋한 offset부터(처음이면 earliest), 그룹이 없으면 지금 끝부터 읽는다.
+
+    그룹이 있으면 자동 커밋을 끄고, **호출한 쪽이 mark 메시지 처리를 끝낸 뒤**(다음 메시지를 달라고 할 때)
+    보낸 것을 flush하고 offset을 커밋한다 → 최소 한 번 전달. 커밋 전에 죽으면 마지막 mark 뒤부터 다시 오고,
+    중복은 받는 쪽(Received · alert_log)이 무시한다.
+    """
 
     def __init__(self, bootstrap: str, topics: list[str]):
         self.bootstrap, self.topics = bootstrap, topics
@@ -106,7 +112,8 @@ class KafkaBus:
 
         if group:
             c = AIOKafkaConsumer(topic, bootstrap_servers=self.bootstrap, group_id=group,
-                                 auto_offset_reset="earliest", value_deserializer=loads)
+                                 auto_offset_reset="earliest", enable_auto_commit=False,
+                                 value_deserializer=loads)
             await c.start()
         else:
             c = AIOKafkaConsumer(bootstrap_servers=self.bootstrap, value_deserializer=loads)
@@ -117,6 +124,10 @@ class KafkaBus:
             await c.position(tp)  # 끝 위치를 지금 확정 — 이후 보낸 것부터 받음
         try:
             async for rec in c:
-                yield rec.value
+                yield {**rec.value, "_offset": rec.offset}
+                if group and rec.value.get("kind") == "mark":
+                    if self._producer:
+                        await self._producer.flush()
+                    await c.commit()
         finally:
             await c.stop()

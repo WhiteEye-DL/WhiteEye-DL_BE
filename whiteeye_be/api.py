@@ -60,7 +60,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         await app.state.bus.start()
         tasks = []
         if start_consumers:
-            tasks.append(asyncio.create_task(run_scorer(app.state.bus, scores_by_id(serving), settings.run_id)))
+            if settings.scorer_in_app:  # 로컬 개발용. compose에서는 scorer가 별도 컨테이너
+                tasks.append(asyncio.create_task(run_scorer(app.state.bus, scores_by_id(serving), settings.run_id)))
             tasks.append(asyncio.create_task(run_receiver(app.state.bus, app.state.engine, settings.run_id,
                                                           on_mark=lambda events: broadcast())))
             await asyncio.sleep(0.5)  # 받는 쪽이 끝 위치를 잡은 뒤 첫 창을 보냄

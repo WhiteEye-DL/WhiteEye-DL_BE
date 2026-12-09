@@ -56,12 +56,29 @@ flowchart LR
 
 ## ▶️ 실행
 
+**한 줄로 (Docker Desktop 필요)** — Kafka · scorer · audit · API가 뜨고, 서빙 파일이 없으면 가짜 데이터로 만들어요.
+
+```bash
+docker compose up -d --build     # http://localhost:8000/api/days
+docker compose ps                # 전부 healthy인지
+docker compose down -v           # 끄기 (-v: 데이터 볼륨까지 지움)
+```
+
+| 서비스 | 하는 일 |
+|---|---|
+| `kafka` | 메시지 통로 (KRaft 단일 노드) |
+| `scorer` | 소비 그룹 `whiteeye-scorer` — transactions → 점수 있는 거래만 alerts |
+| `audit` | 소비 그룹 `whiteeye-audit` — alerts를 따로 읽어 `alert_log`(SQLite)에 기록 보관 |
+| `api` | FastAPI · WebSocket. alerts를 받아 목록을 만듦 |
+
+**개발할 때 (코드를 고치며)**
+
 ```bash
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # macOS · Linux는 .venv/bin/
 python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7         # 진짜 모델 파일 전까지 가짜 입력
 python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve   # 서빙 파일 5개
-docker compose up -d --wait kafka                                         # Kafka (Docker Desktop 필요)
-WHITEEYE_DATA_DIR=data/serve uvicorn whiteeye_be.api:app --port 8000
+docker compose up -d --wait kafka                                         # Kafka만
+WHITEEYE_DATA_DIR=data/serve WHITEEYE_SCORER_IN_APP=1 uvicorn whiteeye_be.api:app --port 8000   # scorer를 앱 안에서
 pytest -q                                                                # 테스트 (Kafka가 떠 있으면 Kafka 통합 테스트도)
 ```
 
@@ -101,6 +118,8 @@ cp .env.example .env     # .env는 커밋하지 않아요
 | `WHITEEYE_DB_PATH` | 의견 SQLite 파일 | `data/reviews.sqlite` |
 | `WHITEEYE_K` | 하루 검토 목록 건수 | `500` |
 | `WHITEEYE_KAFKA` | Kafka 주소 | `localhost:9092` |
+| `WHITEEYE_SCORER_IN_APP` | `1`이면 scorer를 API 안에서 돌림 (개발용, compose에서는 끔) | `0` |
+| `WHITEEYE_AUDIT_DB` | audit 기록 SQLite | `data/audit.sqlite` |
 | `WHITEEYE_RUN_ID` | 토픽 이름 앞부분 (`<run_id>.transactions` · `.alerts`) | `whiteeye` |
 
 ## 🌿 브랜치 · PR
