@@ -6,3 +6,4 @@ pyarrow
 numpy
 pytest
 httpx
+aiokafka
