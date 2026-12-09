@@ -5,9 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from whiteeye_be.api import create_app
+from whiteeye_be.bus import MemoryBus
 from whiteeye_be.config import Settings
 
 from .conftest import K, RULES_PER_DAY
+from .pipeline import Pump
 
 MOCK = Path(__file__).resolve().parents[1] / "docs" / "mock"
 DAY = "2022-09-09"
@@ -16,7 +18,7 @@ DAY = "2022-09-09"
 @pytest.fixture
 def client(serve_dir, tmp_path):
     s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "reviews.sqlite")
-    app = create_app(s, start_ticker=False)
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
     with TestClient(app) as c:
         yield c
 
@@ -25,11 +27,23 @@ def eng(c):
     return c.app.state.engine
 
 
+def pump(c) -> list[str]:
+    """메모리 통로를 다 비운다 (운영에서는 scorer · 받는 쪽 작업이 함)"""
+    st = c.app.state
+    return Pump(st.engine, st.serving, st.bus, run_id="whiteeye").flush()
+
+
+def run(c, secs) -> list[str]:
+    eng(c).step(secs)
+    return pump(c)
+
+
 def close_day(c, day=DAY):
     c.post("/api/replay/load", json={"day": day})
+    pump(c)
     c.post("/api/replay/speed", json={"minutes_per_sec": 60})
     c.post("/api/replay/play")
-    assert eng(c).advance(10_000) == ["closed"]
+    assert run(c, 10_000) == ["closed"]
 
 
 def test_days(client):
@@ -43,9 +57,10 @@ def test_ws_sends_snapshot_on_connect(client):
 
 def test_reconnect_returns_same_state(client):
     client.post("/api/replay/load", json={"day": DAY})
+    pump(client)
     client.post("/api/replay/speed", json={"minutes_per_sec": 60})
     client.post("/api/replay/play")
-    eng(client).advance(5)
+    run(client, 5)
     state = client.get("/api/replay/state").json()
     with client.websocket_connect("/ws/replay") as ws:
         first = ws.receive_json()
@@ -80,6 +95,7 @@ def test_rule_heavy_day_via_api(client):
 def test_related_respects_server_cut(client):
     """통과 조건 ②"""
     client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
     rows = client.get("/api/replay/state").json()["queue_top"]
     assert rows
     for r in rows:
@@ -90,6 +106,7 @@ def test_related_respects_server_cut(client):
 
 def test_related_for_future_txn_is_404(client, served):
     client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
     tx = served.txns
     future = tx[(tx["day"] == DAY) & (tx["timestamp"] > "2022-09-09 13:00")].iloc[0]
     res = client.get(f"/api/transactions/{future['tx_id']}/related")
@@ -131,6 +148,7 @@ def test_review_history_appends(client):
 
 def test_review_for_unseen_txn_is_404(client, served):
     client.post("/api/replay/load", json={"day": DAY, "start": "01:00"})
+    pump(client)
     late = served.txns[(served.txns["day"] == DAY) & (served.txns["timestamp"] > "2022-09-09 02:00")].iloc[0]
     res = client.post("/api/reviews", json={"tx_id": late["tx_id"], "opinion": "exclude", "reason": "사유"})
     assert res.status_code == 404
@@ -138,6 +156,7 @@ def test_review_for_unseen_txn_is_404(client, served):
 
 def test_queue_before_close_is_409(client):
     client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
     assert client.get(f"/api/days/{DAY}/queue").status_code == 409
     assert client.get(f"/api/days/{DAY}/rule-outside").status_code == 409
 

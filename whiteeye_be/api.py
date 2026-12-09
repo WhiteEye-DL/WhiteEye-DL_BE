@@ -14,10 +14,12 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, field_validator
 
+from .bus import Bus, KafkaBus
 from .config import Settings
 from .contracts import load_serving
 from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
+from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
@@ -39,7 +41,9 @@ class SpeedIn(BaseModel):
     minutes_per_sec: int
 
 
-def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
+def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = True,
+               start_consumers: bool = True) -> FastAPI:
+    """bus가 없으면 KafkaBus(settings.kafka). 테스트는 MemoryBus를 넣고 소비자 · 틱을 끈 뒤 직접 비운다."""
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         serving = load_serving(settings.data_dir)
@@ -51,12 +55,24 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
         app.state.clients = set()
         app.state.scores_by_tx = serving.scores.set_index("tx_id")
         app.state.txns_by_tx = serving.txns.set_index("tx_id")
-        task = asyncio.create_task(_ticker(app)) if start_ticker else None
+        app.state.publisher = Publisher(serving)
+        app.state.bus = bus or KafkaBus(settings.kafka, [txn_topic(settings.run_id), alerts_topic(settings.run_id)])
+        await app.state.bus.start()
+        tasks = []
+        if start_consumers:
+            tasks.append(asyncio.create_task(run_scorer(app.state.bus, scores_by_id(serving), settings.run_id)))
+            tasks.append(asyncio.create_task(run_receiver(app.state.bus, app.state.engine, settings.run_id,
+                                                          on_mark=lambda events: broadcast())))
+            await asyncio.sleep(0.5)  # 받는 쪽이 끝 위치를 잡은 뒤 첫 창을 보냄
+        await publish_pending()
+        if start_ticker:
+            tasks.append(asyncio.create_task(_ticker(app)))
         yield
-        if task:
+        for task in tasks:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        await app.state.bus.stop()
 
     app = FastAPI(title="WhiteEye BE", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -78,6 +94,11 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
         with_reviews(s["queue_top"], e.day)
         with_reviews(s["rule_outside_recent"], e.day)
         return s
+
+    async def publish_pending() -> None:
+        e = engine()
+        while (w := e.take_window()) is not None:
+            await publish_window(app.state.bus, app.state.publisher, settings.run_id, *w)
 
     async def broadcast() -> None:
         if not app.state.clients:
@@ -132,6 +153,7 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
             engine().load(body.day, body.start)
         except KeyError:
             raise HTTPException(404, "재생할 수 없는 날짜입니다")
+        await publish_pending()
         await broadcast()
         return snapshot()
 
@@ -190,7 +212,7 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
             "related": [{"row": any_row(i.tx_id, None), "rank": i.rank, "relation": i.relation, "method": i.method}
                         for i in rel.items],
             "n_more": rel.n_more,
-            "visible_until": e.t.isoformat(),
+            "visible_until": e.cut.isoformat(),
         }
 
     @app.post("/api/reviews", status_code=201)
@@ -199,7 +221,7 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
         rel = related_of(body.tx_id)
         day = str(app.state.txns_by_tx.loc[body.tx_id, "day"])
         seen = e.first_seen.get(body.tx_id)
-        return app.state.store.add(body, day, [i.tx_id for i in rel.items], e.t.isoformat(),
+        return app.state.store.add(body, day, [i.tx_id for i in rel.items], e.cut.isoformat(),
                                    seen.isoformat(timespec="seconds") if seen else None)
 
     @app.get("/api/reviews")
@@ -232,10 +254,9 @@ def create_app(settings: Settings, start_ticker: bool = True) -> FastAPI:
         while True:
             await asyncio.sleep(settings.tick_seconds)
             e = engine()
-            was_playing = e.playing
-            events = e.advance(settings.tick_seconds)
-            if was_playing or events:
-                await broadcast()
+            if e.playing:
+                e.step(settings.tick_seconds)
+                await publish_pending()   # 화면 갱신은 mark를 받았을 때(run_receiver → broadcast)
 
     app.state.broadcast = broadcast
     return app

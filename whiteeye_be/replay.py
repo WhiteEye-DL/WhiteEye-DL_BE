@@ -1,23 +1,27 @@
-"""재생 엔진 — 재생 시계 t를 들고, 목록 · 건수는 매번 「t까지의 거래」로 새로 계산한다.
+"""재생 엔진 — 재생 시계 t를 들고, 목록 · 건수는 「Kafka로 받은 행」으로 min(t, watermark)까지 계산한다.
 
-그래서 속도를 바꾸거나 중간부터 시작해도 같은 t면 같은 화면, 같은 확정 목록이 나온다.
-쌓아 두는 상태(seen_queue, first_seen)는 화면 표시용이고 목록 계산에는 쓰지 않는다.
+- step(): t만 올린다. take_window(): 아직 안 보낸 (t_prev, t] 창을 내준다(보내기는 통로가 함)
+- apply(msg): alerts 토픽에서 받은 메시지를 반영. 24:00 mark를 받으면 한 번만 마감
+- 같은 t · 같은 받은 행이면 같은 화면, 같은 확정 목록 (속도 · 시작 시각과 무관)
 """
 from __future__ import annotations
 
+import dataclasses
+import uuid
 from datetime import datetime
 
-import numpy as np
 import pandas as pd
 
 from .close import DayClose, close_day, day_end
 from .config import SPEEDS, Settings
-from .contracts import Serving
+from .contracts import FORBIDDEN_COLUMNS, SERVE_SCORE_COLUMNS, Serving
 from .queue import counts, rule_outside, top_k
 from .related import RelatedIndex
+from .stream import Received
 
 LIST_LIMIT = 50
 DEFAULT_SPEED = 10
+ROW_COLUMNS = [c for c in SERVE_SCORE_COLUMNS if c not in FORBIDDEN_COLUMNS]
 
 
 def _iso(ts: pd.Timestamp) -> str:
@@ -31,7 +35,6 @@ class ReplayEngine:
         self._reasons: dict[str, list[dict]] = {}
         for tx, rid, why in serving.rule_hits[["tx_id", "rule_id", "reason_text"]].itertuples(index=False):
             self._reasons.setdefault(tx, []).append({"rule_id": rid, "reason": why})
-        self._ts_by_day = {d: np.sort(g.to_numpy()) for d, g in serving.txns.groupby("day")["timestamp"]}
         run_ids = serving.scores["model_run_id"].dropna().unique()
         self.model_run_id = str(run_ids[0]) if len(run_ids) else None
         self.day: str | None = None
@@ -43,18 +46,25 @@ class ReplayEngine:
     def load(self, day: str, start: str | None = None) -> None:
         if day not in self.days:
             raise KeyError(day)
-        self.day = day
-        self.t = pd.Timestamp(day) + (pd.Timedelta(f"{start}:00") if start else pd.Timedelta(0))
-        if self.t >= pd.Timestamp(day) + pd.Timedelta(days=1):
+        t = pd.Timestamp(day) + (pd.Timedelta(f"{start}:00") if start else pd.Timedelta(0))
+        if t >= pd.Timestamp(day) + pd.Timedelta(days=1):
             raise ValueError(start)
+        self.day, self.t = day, t
+        self.load_id = uuid.uuid4().hex[:12]
         self.playing = False
         self.close: DayClose | None = None
+        self.received = Received()
+        self.sent_until = pd.Timestamp(day) - pd.Timedelta(microseconds=1)
+        self.seq = 0
         self.seen_queue: set[str] = set()
         self.first_seen: dict[str, datetime] = {}
-        self._observe()
+
+    @property
+    def midnight(self) -> pd.Timestamp:
+        return pd.Timestamp(self.day) + pd.Timedelta(days=1)
 
     def play(self) -> None:
-        if self.close is None:
+        if self.close is None and self.t < self.midnight:
             self.playing = True
 
     def pause(self) -> None:
@@ -65,13 +75,29 @@ class ReplayEngine:
             raise ValueError(minutes_per_sec)
         self.speed = minutes_per_sec
 
-    def advance(self, real_seconds: float) -> list[str]:
+    def step(self, real_seconds: float) -> None:
         if not self.playing or self.close is not None:
+            return
+        self.t = min(self.t + pd.Timedelta(seconds=SPEEDS[self.speed] * real_seconds), self.midnight)
+        if self.t >= self.midnight:
+            self.playing = False  # 마감은 24:00 mark를 받은 뒤
+
+    def take_window(self) -> tuple[str, str, pd.Timestamp, pd.Timestamp, int] | None:
+        if self.t <= self.sent_until:
+            return None
+        self.seq += 1
+        w = (self.load_id, self.day, self.sent_until, self.t, self.seq)
+        self.sent_until = self.t
+        return w
+
+    def apply(self, msg: dict) -> list[str]:
+        if msg.get("load") != self.load_id:
+            return []                                  # 이전 재생의 늦은 메시지
+        self.received.apply(msg)
+        if msg["kind"] != "mark":
             return []
-        midnight = pd.Timestamp(self.day) + pd.Timedelta(days=1)
-        self.t = min(self.t + pd.Timedelta(seconds=SPEEDS[self.speed] * real_seconds), midnight)
-        if self.t >= midnight:
-            self.close = close_day(self.s, self.index, self.day, self.settings)
+        if self.close is None and self.received.watermark is not None and self.received.watermark >= self.midnight:
+            self.close = close_day(self._serving_received(), self.index, self.day, self.settings)
             self.playing = False
             self._observe()
             return ["closed"]
@@ -80,13 +106,31 @@ class ReplayEngine:
 
     # ---- 읽기 ----
     @property
+    def watermark(self) -> pd.Timestamp:
+        w = self.received.watermark
+        return pd.Timestamp(self.day) - pd.Timedelta(microseconds=1) if w is None else w
+
+    @property
     def cut(self) -> pd.Timestamp:
-        return day_end(self.day) if self.close is not None else self.t
+        """화면 · 근거에 쓸 수 있는 마지막 시각 = min(t, watermark). 마감 후엔 그날 끝."""
+        if self.close is not None:
+            return day_end(self.day)
+        return min(self.t, self.watermark)
+
+    def lag_seconds(self) -> float:
+        """실제 시간 초로 본 처리 지연 = (t − watermark) ÷ 재생 속도"""
+        return max((self.t - self.watermark).total_seconds(), 0.0) / SPEEDS[self.speed]
+
+    def scores(self) -> pd.DataFrame:
+        return self.received.frame(ROW_COLUMNS)
+
+    def _serving_received(self) -> Serving:
+        return dataclasses.replace(self.s, scores=self.scores())
 
     def _queue(self) -> pd.DataFrame:
         if self.close is not None:
             return self.close.queue
-        return top_k(self.s.scores, self.day, self.cut, self.settings.k)
+        return top_k(self.scores(), self.day, self.cut, self.settings.k)
 
     def _observe(self) -> None:
         now = datetime.now()
@@ -101,13 +145,12 @@ class ReplayEngine:
             "tx_id": r.tx_id, "timestamp": _iso(r.timestamp), "sender": r.sender, "receiver": r.receiver,
             "amount_usd": float(r.amount_usd), "payment_format": r.payment_format, "score": float(r.score),
             "rank": int(r.rank), "rule_hits": self._reasons.get(r.tx_id, []),
-            "criteria": [int(c) for c in crit.split(";") if c],
+            "criteria": [int(c) for c in str(crit).split(";") if c],
             "cluster_id": cluster if isinstance(cluster, str) else None, "review": None,
         }
 
     def processed(self) -> int:
-        ts = self._ts_by_day.get(self.day)
-        return 0 if ts is None else int(np.searchsorted(ts, np.datetime64(self.cut), "right"))
+        return self.received.processed
 
     def snapshot(self) -> dict:
         closed = self.close is not None
@@ -117,13 +160,14 @@ class ReplayEngine:
             c, outside, n_clusters = self.close.counts, self.close.rule_outside, self.close.n_clusters
             dropped = sorted(self.seen_queue - set(q["tx_id"]))
         else:
-            c = counts(self.s.scores, self.day, cut, self.settings.k)
-            outside = rule_outside(self.s.scores, self.day, cut, self.settings.k)
+            sc = self.scores()
+            c = counts(sc, self.day, cut, self.settings.k)
+            outside = rule_outside(sc, self.day, cut, self.settings.k)
             n_clusters, dropped = None, []
         recent = outside.sort_values(["timestamp", "tx_id"], ascending=False, kind="mergesort").head(LIST_LIMIT)
         return {
             "type": "snapshot", "day": self.day, "t": _iso(self.t),
-            "processed_until": _iso(self.t), "lag_seconds": 0.0,  # Task 6b에서 Kafka watermark로 바뀜
+            "processed_until": _iso(min(self.t, self.watermark)), "lag_seconds": self.lag_seconds(),
             "playing": self.playing, "speed": self.speed, "closed": closed,
             "k": self.settings.k, "model_run_id": self.model_run_id, "processed": self.processed(),
             "queue_status": "confirmed" if closed else "provisional",

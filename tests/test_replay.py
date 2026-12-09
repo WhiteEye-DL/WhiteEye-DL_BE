@@ -10,6 +10,7 @@ from whiteeye_be.related import RelatedIndex
 from whiteeye_be.replay import ReplayEngine
 
 from .conftest import K
+from .pipeline import Pump
 
 DAY = "2022-09-09"
 SNAPSHOT_KEYS = {"type", "day", "t", "processed_until", "lag_seconds", "playing", "speed", "closed", "k",
@@ -22,9 +23,26 @@ def index(served):
     return RelatedIndex(served.txns)
 
 
+class Driven:
+    """엔진 + 메모리 통로. load · advance 뒤 통로를 다 비운다."""
+
+    def __init__(self, served, index):
+        self.e = ReplayEngine(served, index, Settings(k=K))
+        self.p = Pump(self.e, served)
+
+    def __getattr__(self, name):
+        return getattr(self.e, name)
+
+    def load(self, day, start=None):
+        return self.p.load(day, start)
+
+    def advance(self, secs):
+        return self.p.advance(secs)
+
+
 @pytest.fixture
 def engine(served, index):
-    return ReplayEngine(served, index, Settings(k=K))
+    return Driven(served, index)
 
 
 def run_to_close(e, speed):
@@ -50,16 +68,16 @@ def test_same_final_queue_at_all_speeds(served, index):
     """통과 조건 ③"""
     queues = []
     for speed in (1, 10, 60):
-        e = ReplayEngine(served, index, Settings(k=K))
+        e = Driven(served, index)
         run_to_close(e, speed)
         queues.append(e.close.queue[QUEUE_COLUMNS].reset_index(drop=True).astype(str))
     assert queues[0].equals(queues[1]) and queues[1].equals(queues[2])
 
 
 def test_snapshot_depends_only_on_t(served, index):
-    a = ReplayEngine(served, index, Settings(k=K))
+    a = Driven(served, index)
     a.load(DAY); a.set_speed(60); a.play(); a.advance(12.5)          # 12.5초 × 1시간 = 12:30
-    b = ReplayEngine(served, index, Settings(k=K))
+    b = Driven(served, index)
     b.load(DAY); b.set_speed(1); b.play(); b.advance(60)             # 60초 × 1분 = 01:00
     b.set_speed(60); b.advance(11.5)                                 # + 11시간 30분
     sa, sb = a.snapshot(), b.snapshot()
@@ -88,9 +106,9 @@ def test_play_after_close_is_noop(engine):
 
 
 def test_load_with_start_equals_played_to_same_t(served, index):
-    a = ReplayEngine(served, index, Settings(k=K))
+    a = Driven(served, index)
     a.load(DAY, start="12:30")
-    b = ReplayEngine(served, index, Settings(k=K))
+    b = Driven(served, index)
     b.load(DAY); b.set_speed(60); b.play(); b.advance(12.5)
     assert strip(a.snapshot(), "playing", "speed", "dropped") == strip(b.snapshot(), "playing", "speed", "dropped")
 

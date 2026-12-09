@@ -21,6 +21,8 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: Path("data/serve"))
     db_path: Path = field(default_factory=lambda: Path("data/reviews.sqlite"))
     tick_seconds: float = 1.0
+    kafka: str = "localhost:9092"
+    run_id: str = "whiteeye"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -28,4 +30,6 @@ class Settings:
             k=int(os.environ.get("WHITEEYE_K", 500)),
             data_dir=Path(os.environ.get("WHITEEYE_DATA_DIR", "data/serve")),
             db_path=Path(os.environ.get("WHITEEYE_DB_PATH", "data/reviews.sqlite")),
+            kafka=os.environ.get("WHITEEYE_KAFKA", "localhost:9092"),
+            run_id=os.environ.get("WHITEEYE_RUN_ID", "whiteeye"),
         )

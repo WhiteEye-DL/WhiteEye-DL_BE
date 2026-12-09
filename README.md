@@ -34,7 +34,8 @@ flowchart LR
 - **오늘 검토 목록**: 그날 거래 중 모델 위험도 상위 K건(기본 500). 모의 규칙은 목록 자리를 차지하지 않고 거래 옆에 표시만 해요. 규칙에 걸렸지만 K 밖인 거래는 「목록 밖 규칙 경보」로 따로 보여요.
 - 재생 중에는 그 시각까지 처리된 거래로 **잠정 목록**, 24:00 마감 때 **확정 목록**을 만들어요. 재생 속도와 상관없이 확정 목록은 같아요.
 - 거래를 열면 **그 시각까지의** 관련 거래(2단계 · ±24시간, 상위 10건)만 보여 줘요. 미래 거래는 근거로 쓰지 않아요.
-- Kafka 재생 통로 · Docker Compose · 관측은 다음 단계에서 붙어요(서비스 구상 문서 7-4 · 7-7).
+- 재생은 **Kafka를 거쳐요**: 재생 시계가 움직일 때마다 그 사이 거래와 시각 표지(mark)를 `transactions`로 보내고, scorer가 점수 있는 거래만 `alerts`로 넘기고, 서버는 **받은 경보만으로** 목록을 만들어요. 화면은 받은 시각 표지(watermark)까지만 써서, Kafka가 늦어도 미래 거래가 보이지 않아요. 같은 거래가 두 번 와도 한 번만 세요.
+- 관측 · 장애 복구 · CI/CD 설계는 [`docs/운영_설계.md`](docs/운영_설계.md)에 있어요.
 
 ## 🔌 API
 
@@ -59,8 +60,9 @@ flowchart LR
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # macOS · Linux는 .venv/bin/
 python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7         # 진짜 모델 파일 전까지 가짜 입력
 python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve   # 서빙 파일 5개
+docker compose up -d --wait kafka                                         # Kafka (Docker Desktop 필요)
 WHITEEYE_DATA_DIR=data/serve uvicorn whiteeye_be.api:app --port 8000
-pytest -q                                                                # 테스트
+pytest -q                                                                # 테스트 (Kafka가 떠 있으면 Kafka 통합 테스트도)
 ```
 
 ## 🗄️ 데이터
@@ -82,7 +84,8 @@ pytest -q                                                                # 테�
 | 데이터 | pandas · pyarrow(parquet) · numpy |
 | 저장 | SQLite (의견 · 이력) |
 | 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트) |
-| 다음 단계 | Kafka · Docker Compose · Prometheus · Grafana |
+| 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
+| 다음 단계 | Prometheus · Grafana · Alertmanager |
 
 > FE는 React + TypeScript([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)), 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)
 
@@ -97,6 +100,8 @@ cp .env.example .env     # .env는 커밋하지 않아요
 | `WHITEEYE_DATA_DIR` | 서빙 파일 폴더 | `data/serve` |
 | `WHITEEYE_DB_PATH` | 의견 SQLite 파일 | `data/reviews.sqlite` |
 | `WHITEEYE_K` | 하루 검토 목록 건수 | `500` |
+| `WHITEEYE_KAFKA` | Kafka 주소 | `localhost:9092` |
+| `WHITEEYE_RUN_ID` | 토픽 이름 앞부분 (`<run_id>.transactions` · `.alerts`) | `whiteeye` |
 
 ## 🌿 브랜치 · PR
 
