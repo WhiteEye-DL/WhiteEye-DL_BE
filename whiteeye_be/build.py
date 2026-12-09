@@ -13,7 +13,7 @@ import pandas as pd
 
 from . import contracts as C
 from .config import Settings
-from .criteria import criteria_for
+from .criteria import CriteriaIndex
 
 
 def usd_rates(raw: pd.DataFrame) -> dict[str, float]:
@@ -79,7 +79,8 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
     keep = sc[(sc["rank_in_day"] <= limit) | sc["tx_id"].isin(joined.index)]
     served = txns.merge(keep, on="tx_id", how="inner")
     served["rule_ids"] = served["tx_id"].map(joined).fillna("")
-    served["criteria"] = [";".join(map(str, criteria_for(txns, t))) for t in served["tx_id"]]
+    criteria = CriteriaIndex(txns)
+    served["criteria"] = [";".join(map(str, criteria.for_tx(t))) for t in served["tx_id"]]
     served = served.sort_values(["day", "rank_in_day"], kind="mergesort")[C.SERVE_SCORE_COLUMNS]
 
     minutes = (txns.assign(minute=txns["timestamp"].dt.floor("min")).groupby("minute").size()
