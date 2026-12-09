@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, dev]
 
+permissions:
+  contents: read
+
 jobs:
   unit:
     name: 단위 테스트
@@ -16,5 +19,40 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: pytest -q
-  # kafka-e2e 잡은 Task 6f에서 추가한다(진짜 Kafka로 하루 재생).
+      - run: python -m pytest -q -m "not kafka"
+
+  kafka-e2e:
+    name: Kafka 통합 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WHITEEYE_TEST_KAFKA: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Kafka 준비
+        run: docker compose up -d --wait --wait-timeout 120 kafka
+      # scorer와 audit는 테스트가 재생별로 시작한다.
+      - name: 실제 Kafka 재생과 복구 검증
+        run: python -m pytest -q -m kafka --basetemp=test-tmp
+      - name: Kafka 로그 수집
+        if: always()
+        run: |
+          mkdir -p artifacts/kafka
+          docker compose ps -a > artifacts/kafka/compose-ps.txt
+          docker compose logs --no-color kafka > artifacts/kafka/kafka.log 2>&1
+      - name: Kafka 로그 업로드
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kafka-e2e-logs
+          path: |
+            artifacts/kafka
+            test-tmp/**/scorer-*.log
+      - name: Kafka 종료
+        if: always()
+        run: docker compose down -v

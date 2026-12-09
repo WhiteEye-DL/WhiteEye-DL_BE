@@ -8,6 +8,8 @@
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![Kafka](https://img.shields.io/badge/Kafka-231F20?style=flat-square&logo=apachekafka&logoColor=white)
 
+[![CI](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/actions/workflows/ci.yml)
+
 [모니터링 시안](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
 
 </div>
@@ -39,7 +41,7 @@ flowchart LR
 - 재생 중에는 그 시각까지 처리된 거래로 **잠정 목록**, 24:00 마감 때 **확정 목록**을 만들어요. 재생 속도와 상관없이 확정 목록은 같아요.
 - 거래를 열면 **그 시각까지의** 관련 거래(2단계 · ±24시간, 상위 10건)만 보여 줘요. 미래 거래는 근거로 쓰지 않아요.
 - 재생은 **Kafka를 거쳐요**: 재생 시계가 움직일 때마다 그 사이 거래와 시각 표지(mark)를 `transactions`로 보내고, scorer가 점수 있는 거래만 `alerts`로 넘기고, 서버는 **받은 경보만으로** 목록을 만들어요. 화면은 받은 시각 표지(watermark)까지만 써서, Kafka가 늦어도 미래 거래가 보이지 않아요. 같은 거래가 두 번 와도 한 번만 세요.
-- Prometheus·Grafana 관측은 [Task 6d](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/14)에서 추가합니다. 장애 복구 검증, Kafka 통합 테스트의 CI 실행과 CD는 후속 작업이에요. [운영 설계](docs/운영_설계.md)
+- Prometheus·Grafana에서 처리 지연과 정합성 지표를 확인해요. scorer를 중단하고 재시작한 결과는 [장애 복구 회고](docs/postmortem_scorer.md)에 기록했어요. PR마다 단위 테스트와 실제 Kafka 통합 테스트를 실행해요. [운영 설계](docs/운영_설계.md)
 
 ## 🔌 API
 
@@ -101,7 +103,7 @@ docker compose up -d --wait kafka
 python -m uvicorn whiteeye_be.api:app --port 8000
 ```
 
-테스트는 별도 터미널에서 가상 환경을 활성화한 뒤 `python -m pytest -q`로 실행해요. Kafka가 켜져 있으면 통합 테스트도 실행돼요.
+테스트는 별도 터미널에서 가상 환경을 활성화한 뒤 `python -m pytest -q`로 실행해요. Kafka가 켜져 있으면 통합 테스트도 실행돼요. 다른 브로커 주소를 사용하거나 연결 실패를 검사 실패로 처리하려면 `WHITEEYE_TEST_KAFKA`를 설정하고 `python -m pytest -q -m kafka`를 실행해요.
 
 ## 🗄️ 데이터
 
@@ -123,7 +125,7 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 | API | FastAPI · uvicorn · pydantic v2 |
 | 데이터 | pandas · pyarrow(parquet) · numpy |
 | 저장 | SQLite (의견 · 이력) |
-| 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트) |
+| 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트와 실제 Kafka 통합 테스트) |
 | 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
 | 관측 | Prometheus 3.16 (SLO 기록 규칙 · burn rate 알림, promtool 단위 테스트) · Grafana 13.4 · kafka-exporter |
 | 다음 단계 | Alertmanager → 슬랙 · 준법감시 대시보드 |
