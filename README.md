@@ -2,7 +2,7 @@
 
 # ⚙️ WhiteEye-DL_BE
 
-**거래별 위험점수 · 심사 큐 API**
+**과거 거래 재생 · 오늘 검토 목록 · 의견 기록 API**
 
 ![기간](https://img.shields.io/badge/%EA%B8%B0%EA%B0%84-2026.12.08%20~%2012.18-0A0A0A?style=flat-square) ![역할](https://img.shields.io/badge/%EB%8B%B4%EB%8B%B9-%EC%84%9C%EB%B9%84%EC%8A%A4-FF5A4E?style=flat-square) ![branch](https://img.shields.io/badge/PR-main%20%E2%86%90%20feat%2F-6B6B6B?style=flat-square)
 
@@ -14,78 +14,77 @@
 
 ---
 
-AI 저장소에서 학습한 모델로 **거래별 위험점수**, **일별 상위 K건 심사 큐**, **근거 거래(관계망)** 를 내려주는 백엔드예요.
+AI 저장소에서 미리 계산한 **거래별 위험점수**로 **오늘 검토 목록(상위 K건)**, **관련 거래(근거)**, **담당자 의견 기록**을 내려주는 백엔드예요.
 
 > ⚠️ 위험점수는 **검토 우선순위용**이에요. 범죄 확률이나 확정 판정이 아니고, 최종 판단은 담당자가 합니다.
 
 ## 🏗️ 구조
 
+과거 거래를 시간순으로 **다시 흘려 보내는 재생 시연**이에요. 실시간 탐지가 아니고, 모델 점수는 AI 저장소에서 미리 계산한 파일을 읽어요.
+
 ```mermaid
 flowchart LR
-  FE["🎨 FE<br/>심사 대시보드"] --> API["⚙️ FastAPI"]
-  API --> M["🧠 모델 추론<br/>model_version = EXP 번호"]
-  API --> DB[("🗄️ 점수 · 판단 DB")]
-  M --> DB
-  AI["🧪 AI 저장소<br/>체크포인트"] -.-> M
+  AI["🧪 AI 저장소<br/>scores · rule_hits · model card"] -->|build| SV[("📦 서빙 파일<br/>parquet 5개")]
+  SV --> RE["⏯️ 재생 엔진<br/>시각 t까지 계산"]
+  RE --> API["⚙️ FastAPI<br/>REST · WebSocket"]
+  API --> DB[("🗄️ 의견 SQLite<br/>덮어쓰지 않고 쌓음")]
+  API --> FE["🎨 FE<br/>流 거래 흐름 · 今 오늘 검토"]
 ```
 
-## 🔌 API (초안)
+- **오늘 검토 목록**: 그날 거래 중 모델 위험도 상위 K건(기본 500). 모의 규칙은 목록 자리를 차지하지 않고 거래 옆에 표시만 해요. 규칙에 걸렸지만 K 밖인 거래는 「목록 밖 규칙 경보」로 따로 보여요.
+- 재생 중에는 그 시각까지 처리된 거래로 **잠정 목록**, 24:00 마감 때 **확정 목록**을 만들어요. 재생 속도와 상관없이 확정 목록은 같아요.
+- 거래를 열면 **그 시각까지의** 관련 거래(2단계 · ±24시간, 상위 10건)만 보여 줘요. 미래 거래는 근거로 쓰지 않아요.
+- Kafka 재생 통로 · Docker Compose · 관측은 다음 단계에서 붙어요(서비스 구상 문서 7-4 · 7-7).
 
-| 메서드 · 경로 | 하는 일 | 주요 응답 필드 | 기능 |
-|---|---|---|:---:|
-| `GET /queue?date=&k=` | 일별 상위 K건 심사 큐 | `transaction_id` `risk_score` `rank` `model_version` | F-01 |
-| `GET /transactions/{id}` | 거래 상세 | 계좌 · 금액 · 시각 · `risk_score` | F-02 |
-| `GET /transactions/{id}/graph` | 주변 관계망 · 근거 거래 | `nodes` `edges` `evidence_edges` | F-02 · F-03 |
-| `POST /reviews` | 담당자 판단 저장 (정상 / 추가 조사 / 보류) | `review_id` `decision` | F-04 |
-| `GET /models` | 모델별 비교 지표 | `model_version` `pr_auc` `recall_at_k` | F-05 |
-| `POST /summaries` *(선택)* | LLM 근거 요약 | `summary` | F-06 |
+## 🔌 API
 
-> 기능 번호(F-)와 화면 번호(S-)는 노션 「서비스 명세」와 같아요. 응답 필드가 바뀌면 명세와 FE에 같이 알려 주세요.
+**계약 전체는 [`docs/API.md`](docs/API.md)**, 응답 예시는 [`docs/mock/`](docs/mock/)에 있어요. FE는 mock으로 먼저 만들고 그대로 실제 서버에 붙이면 돼요(키 이름이 같은지 테스트로 확인해요).
 
-## 🗄️ 데이터 모델
+| 메서드 · 경로 | 하는 일 |
+|---|---|
+| `GET /api/days` | 재생할 수 있는 날짜 |
+| `POST /api/replay/load` · `play` · `pause` · `speed` | 재생 조작 (속도: 1초 = 1 · 10 · 60분) |
+| `GET /api/replay/state` · `WS /ws/replay` | 재생 상태(스냅숏). WebSocket은 접속하자마자 한 번, 그 뒤 1초마다 |
+| `GET /api/days/{day}/queue` · `/rule-outside` | 확정 목록 · 목록 밖 규칙 경보 (마감 전 409) |
+| `GET /api/transactions/{tx_id}/related` | 관련 거래(근거). 아직 안 보이는 거래면 404 |
+| `POST /api/reviews` · `GET /api/reviews?day=` · `GET /api/reviews/{tx_id}/history` | 담당자 의견 저장 · 목록 · 이력 |
+| `GET /api/models` | 모델 카드 |
 
-```mermaid
-erDiagram
-  TRANSACTIONS ||--o{ SCORES : has
-  MODEL_VERSIONS ||--o{ SCORES : produces
-  TRANSACTIONS ||--o{ REVIEWS : gets
-  TRANSACTIONS {
-    string transaction_id
-    string from_account
-    string to_account
-    float amount
-    datetime timestamp
-  }
-  SCORES {
-    string transaction_id
-    string model_version
-    float risk_score
-    int rank
-  }
-  MODEL_VERSIONS {
-    string model_version
-    string exp_id
-    float pr_auc
-    float recall_at_k
-  }
-  REVIEWS {
-    string review_id
-    string transaction_id
-    string decision
-    datetime reviewed_at
-  }
+- 담당자 의견: `priority_report`(우선 보고 검토) · `investigate`(추가 조사) · `exclude`(제외). **사유는 꼭 적어야 해요.**
+- 위험 점수는 검토 우선순위용이에요. 확정 판정이 아니에요.
+
+## ▶️ 실행
+
+```bash
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # macOS · Linux는 .venv/bin/
+python -m whiteeye_be.fake_data --out data/fake_inputs --seed 7         # 진짜 모델 파일 전까지 가짜 입력
+python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve   # 서빙 파일 5개
+WHITEEYE_DATA_DIR=data/serve uvicorn whiteeye_be.api:app --port 8000
+pytest -q                                                                # 테스트
 ```
+
+## 🗄️ 데이터
+
+| 파일 | 칸 | 만드는 곳 |
+|---|---|---|
+| `scores_<model_run_id>` | `tx_id · day · score(raw) · rank_in_day · model_run_id` | AI |
+| `rule_hits_v<번호>` | `tx_id · rule_id · reason_text` | 기준모델 · 평가 |
+| 원본 거래 | `tx_id · timestamp · sender · receiver · amount_paid · payment_currency · amount_received · receiving_currency · payment_format` | 데이터 |
+| 서빙 파일 5개 | `transactions · scores · rule_hits · close_queue · minute_counts` | 이 저장소 `build` |
+
+> 정답(`true_label`)과 정답 패턴 그룹 ID는 서빙 파일 · API 어디에도 넣지 않아요. 빌드가 버려요.
 
 ## 🧰 기술 스택
 
-| 구분 | 후보 | 상태 |
-|---|---|:---:|
-| API | FastAPI | 제안 |
-| 모델 서빙 | PyTorch Geometric 체크포인트 로드 | 제안 |
-| DB | SQLite → 필요하면 PostgreSQL | 제안 |
-| 배포 | 미정 (FE 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)) | — |
+| 구분 | 사용 |
+|---|---|
+| API | FastAPI · uvicorn · pydantic v2 |
+| 데이터 | pandas · pyarrow(parquet) · numpy |
+| 저장 | SQLite (의견 · 이력) |
+| 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트) |
+| 다음 단계 | Kafka · Docker Compose · Prometheus · Grafana |
 
-> FE는 React + TypeScript로 정했습니다([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)). 나머지는 첫 회의에서 확정합니다.
+> FE는 React + TypeScript([FE 저장소](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)), 화면은 Vercel: [whiteeye-six.vercel.app](https://whiteeye-six.vercel.app/)
 
 ## 🔑 환경 변수
 
@@ -93,9 +92,11 @@ erDiagram
 cp .env.example .env     # .env는 커밋하지 않아요
 ```
 
-| 변수 | 뜻 |
-|---|---|
-| `MODEL_PATH` | 채택한 모델 체크포인트 경로 (AI 저장소의 EXP 번호와 맞추기) |
+| 변수 | 뜻 | 기본값 |
+|---|---|---|
+| `WHITEEYE_DATA_DIR` | 서빙 파일 폴더 | `data/serve` |
+| `WHITEEYE_DB_PATH` | 의견 SQLite 파일 | `data/reviews.sqlite` |
+| `WHITEEYE_K` | 하루 검토 목록 건수 | `500` |
 
 ## 🌿 브랜치 · PR
 
