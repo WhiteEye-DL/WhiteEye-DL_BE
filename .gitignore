@@ -24,3 +24,7 @@ Thumbs.db
 *.onnx
 *.lgb
 models/
+
+# 데이터 · DB (생성물)
+data/
+*.sqlite
