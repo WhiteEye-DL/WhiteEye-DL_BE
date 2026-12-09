@@ -2,7 +2,7 @@
 # API :8000 · Grafana :3000 · Prometheus :9090 · audit 지표 :9101
 x-be: &be
   build: .
-  image: whiteeye-be:local
+  image: ghcr.io/whiteeye-dl/whiteeye-be:${WHITEEYE_TAG:-latest}
   environment: &be-env
     WHITEEYE_K: ${WHITEEYE_K:-20}          # 가짜 데이터는 하루 약 3천 건이라 20. 실제 데이터는 500
     WHITEEYE_RUN_ID: ${WHITEEYE_RUN_ID:-whiteeye}

@@ -58,8 +58,10 @@ jobs:
         run: docker compose down -v
 
   observability:
-    name: Prometheus 규칙과 알림 검사
+    name: 워크플로와 알림 규칙 검사
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: GitHub Actions 문법 검사
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12
       - run: bash scripts/check_rules.sh
