@@ -118,6 +118,18 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 
 버전이 붙은 전달 파일을 빌드에 사용할 때는 `--inputs` 폴더에 거래를 `raw.parquet`, 점수를 `scores.parquet`, 모의 규칙 결과를 `rule_hits.parquet` 이름으로 배치해요. `--out` 폴더에는 위 표의 서빙 파일이 생성돼요.
 
+### 9월 7일 LightGBM 샘플
+
+팀 공통 데이터의 `service_sample_val0907` 폴더를 로컬에 받은 뒤 서빙 빌드 입력으로 변환해요.
+
+```bash
+python -m whiteeye_be.prepare_model_sample --source data/service_sample_val0907 --out data/model_sample_inputs
+```
+
+변환기는 원본 계좌 필드를 `은행:계좌`로 구성하고 모델의 raw 점수와 순위를 보존해요. 빌드는 샘플이 제공한 USD 환산액을 사용해요. 전체 입력의 거래와 점수는 각각 482,751건이며 ID가 모두 일치해요. 2,048건으로 수행한 서빙 빌드에서 패키지의 상위 500건과 확정 목록의 ID 및 순서가 일치했어요.
+
+`related.parquet`의 관련 거래 ID 중 454개는 9월 7일 거래 파일에 포함되지 않아요. 이 샘플로 만든 서빙 파일은 포함된 거래 범위에서 관련 거래를 계산해요. 하루치 전체 서빙 빌드의 성능 검증은 별도로 진행해요.
+
 ## 🧰 기술 스택
 
 | 구분 | 사용 |

@@ -8,6 +8,7 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import contracts as C
@@ -58,8 +59,14 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
     out_dir.mkdir(parents=True, exist_ok=True)
     txns = raw[C.TXN_COLUMNS].copy()
     txns["tx_id"] = txns["tx_id"].astype(str)
-    rates = usd_rates(txns)
-    txns["amount_usd"] = (txns["amount_paid"] * txns["payment_currency"].map(rates)).round(2)
+    if "amount_usd" in raw:
+        amount_usd = pd.to_numeric(raw["amount_usd"], errors="raise").astype(float)
+        if not np.isfinite(amount_usd).all():
+            raise ValueError("입력의 USD 환산 금액에 유한하지 않은 값이 있습니다.")
+        txns["amount_usd"] = amount_usd
+    else:
+        rates = usd_rates(txns)
+        txns["amount_usd"] = (txns["amount_paid"] * txns["payment_currency"].map(rates)).round(2)
 
     sc = scores[C.SCORE_IN_COLUMNS].copy()  # true_label 등 다른 열은 여기서 버린다
     sc["tx_id"] = sc["tx_id"].astype(str)
