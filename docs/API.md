@@ -58,7 +58,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `type` | 항상 `"snapshot"` |
 | `day`, `t` | 재생일, 재생 시계 |
 | `processed_until` | Kafka로 처리가 끝난 시각. 목록 · 근거 · 건수는 **min(t, processed_until)** 까지만 반영 |
-| `lag_seconds` | 실제 시간 기준 처리 지연(초). 재생 시간 차이 `t − processed_until`을 실제 1초에 진행하는 재생 초(`speed × 60`)로 나눈 값입니다. |
+| `lag_seconds` | 실제 시간 기준 처리 지연(초). [Task 6c](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/12)는 `t − processed_until`을 실제 1초에 진행하는 재생 초(`speed × 60`)로 나눕니다. [Task 6d](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/14)는 아직 처리 확인이 오지 않은 가장 오래된 창을 보낸 뒤 흐른 실제 초를 반환합니다. 모든 창이 확인되면 `0`입니다. |
 | `playing`, `speed`, `closed` | 재생 중 여부, 「1초 = N분」(`1` · `10` · `60`), 마감 여부 |
 | `k`, `model_run_id` | 목록 크기, 점수를 만든 모델 |
 | `processed` | 처리된 거래 수 |
@@ -149,7 +149,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 ## 5. 운영 · 지표 (화면 밖)
 
-- `GET /metrics`는 관측 작업(Task 6d)에서 추가할 예정입니다.
+- `GET /metrics`는 [관측 작업(Task 6d)](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/14)이 반영된 환경에서 Prometheus 지표를 제공합니다.
 
 ---
 
