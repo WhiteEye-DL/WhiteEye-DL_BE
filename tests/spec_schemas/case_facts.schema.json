@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteeye-dl.github.io/spec/schemas/case_facts.schema.json",
+  "title": "CaseFacts — BE가 계산한 심사 사실(RAG 입력)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "as_of",
+    "tx_time",
+    "target",
+    "score",
+    "rank_in_day",
+    "model_run_id",
+    "criteria",
+    "related",
+    "aggregates",
+    "unknowns",
+    "criteria_version"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string",
+      "description": "visible_until"
+    },
+    "tx_time": {
+      "type": "string"
+    },
+    "target": {
+      "$ref": "transaction.schema.json"
+    },
+    "score": {
+      "type": "number"
+    },
+    "rank_in_day": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "model_run_id": {
+      "type": "string"
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "met",
+          "values",
+          "evidence_tx_ids"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "met": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "string",
+                "null"
+              ]
+            }
+          },
+          "evidence_tx_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tx",
+          "hop",
+          "direction",
+          "method",
+          "relation",
+          "after_target"
+        ],
+        "properties": {
+          "tx": {
+            "$ref": "transaction.schema.json"
+          },
+          "hop": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "method": {
+            "enum": [
+              "simple_direct",
+              "simple_hop",
+              "learned",
+              "criterion_chain"
+            ]
+          },
+          "relation": {
+            "type": "string"
+          },
+          "after_target": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "aggregates": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_]+$"
+      },
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "criteria_version": {
+      "type": "string"
+    }
+  },
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "true_label"
+        ]
+      },
+      {
+        "required": [
+          "is_laundering"
+        ]
+      },
+      {
+        "required": [
+          "pattern_id"
+        ]
+      },
+      {
+        "required": [
+          "group_id"
+        ]
+      },
+      {
+        "required": [
+          "split"
+        ]
+      }
+    ]
+  }
+}

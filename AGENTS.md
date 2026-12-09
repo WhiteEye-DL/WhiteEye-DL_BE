@@ -34,7 +34,8 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 |---|---|---|
 | 서비스 구상 (spec, 최상위 기준) | `../../docs/서비스_구상_이상거래_모니터링.md` (v2.1) | git 밖 로컬 폴더. 통과 조건은 7-6 |
 | 구현 계획 (Task 목록) | `../../docs/superpowers/plans/2026-12-08-monitoring-mvp.md` | git 밖. Task마다 파일 · 인터페이스 · 테스트가 있음 |
-| API 계약 | `docs/API.md` (v2.1) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
+| 공통 개발 명세 (팀 기준) | [WhiteEye-DL.github.io `docs/common-spec` › spec/](https://github.com/WhiteEye-DL/WhiteEye-DL.github.io/tree/docs/common-spec/spec) | 연동 형식(CaseFacts · 심사 의견 · 보고서)은 INTERFACE_SPEC, 결정은 DECISIONS. Notion · Slack과 다르면 이 폴더를 따름 |
+| API 계약 | `docs/API.md` (v2.2) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
 | **운영 설계 (Kafka · Prometheus · Grafana)** | `docs/운영_설계.md` | 6b~6i 구현 기준. 저장소 안이라 어디서든 보임 |
 | 진행 장부 | `.superpowers/sdd/2026-12-08-monitoring-mvp/progress.md` | git에서 제외됨(로컬만). 아래 4절에 요약을 옮겨 둠 |
 
@@ -67,8 +68,16 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 6e | 장애 복구 — scorer 중단 후 확정 목록과 감사 로그 비교 | #15 | 합쳐짐. [실험 회고](docs/postmortem_scorer.md) |
 | 6f | CI — PR에서 단위 테스트와 Kafka 통합 테스트 실행 | #16 | 합쳐짐. 두 검사와 로그 업로드 통과 |
 | 6g | 준법감시 대시보드 · 업무 알림 | #17 | 합쳐짐. 예시 대시보드와 검토 지표 확인 |
-| 6h | CD — CI 성공 후 GHCR에 이미지 발행, 승인 후 배포 | — | 검토 준비. [배포 문서](docs/배포.md) |
-| 6i, 7~10 | (추적) · FE · 확인 | — | 계획에 있음 |
+| 6h | CD — CI 성공 후 GHCR에 이미지 발행, 승인 후 배포 | #18 | 합쳐짐. [배포 문서](docs/배포.md) |
+
+12/9부터는 구현 계획 「현재 진행 순서」(팀장 제안)를 따른다. 위 Task 번호는 참고용.
+
+| 순서 | 내용 | PR | 상태 |
+|---|---|---|---|
+| 1 | 9/7 LightGBM 샘플을 서빙 입력으로 변환 | #20 | 합쳐짐 |
+| 2 | 서빙 빌드 병목 개선 · 하루치 검증 | #21 | 합쳐짐 |
+| 3 | CaseFacts 생성 (`GET /api/transactions/{tx_id}/case-facts`) | 이 PR | 가짜 데이터로 검증. 9/7 샘플 대조는 남음 |
+| 4~7 | 심사 기준 ⑤ · 경계 조건 합의 → RAG · 검증기 연결 → 보고서 API → 화면 연동 | — | 대기 (화면은 디자인 개편 뒤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
 - 목록 동점은 모델 `rank_in_day` 순 (tx_id 문자열 정렬 문제 회피)

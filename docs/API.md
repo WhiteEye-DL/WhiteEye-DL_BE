@@ -1,4 +1,4 @@
-# API 계약 v2.1 (2026-12-09)
+# API 계약 v2.2 (2026-12-09)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -82,6 +82,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/days/{day}/queue` | — | 확정 목록 K건 ([queue](mock/queue.json)) | 마감 전 409 |
 | `GET /api/days/{day}/rule-outside` | — | 목록 밖 규칙 경보 ([rule_outside](mock/rule_outside.json)) | 마감 전 409 |
 | `GET /api/transactions/{tx_id}/related?m=10` | — | 관련 거래 ([related](mock/related.json)) | 없거나 아직 안 보이는 거래 404 (내용 없이) |
+| `GET /api/transactions/{tx_id}/case-facts` | — | 심사 사실 요약 CaseFacts ([case_facts](mock/case_facts.json)) | 없거나 아직 안 보이는 거래 · 점수 파일에 없는 거래 404 |
 | `POST /api/reviews` | `{"tx_id","opinion","reason"}` | Review, 201 | 사유 공백 · 잘못된 의견 422, 안 보이는 거래 404 |
 | `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
@@ -109,6 +110,16 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - `method`: `simple_direct`(직접 연결) · `simple_hop`(2단계) · `learned`(연구 3 모델). 화면과 발표에 어떤 방식인지 표시합니다.
 - 범위: 기준 거래의 보내는 · 받는 계좌에서 2단계 이웃, 기준 시각 ±24시간. **보이는 시각(`visible_until`)으로 먼저 자른 뒤** 상위 M건(기본 10). 넘치는 건수는 `n_more`.
 - `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 24:00.
+
+### CaseFacts — 심사 사실 요약 (RAG 입력)
+
+형식은 공통 연동 명세 §2와 `schemas/case_facts.schema.json`을 따릅니다([예시](mock/case_facts.json)). 숫자는 모두 서버가 계산하고, LLM은 계산하지 않습니다.
+
+- `as_of`는 지금 `visible_until`입니다. 이 시각 뒤 거래는 `related` · 근거 · 집계 어디에도 넣지 않습니다.
+- `criteria`: 서빙 파일의 심사 기준 ①~④와 같은 판정(`criteria_version: "be-v2.1-c1to4"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. ⑤와 경계 조건(같은 분 제외 · USD 환산 · 이력 3건 미만 판단 불가)은 합의 전이라 아직 반영하지 않습니다.
+- `related`: 관련 거래 상위 10건(`/related`와 같은 범위) + ③ 연쇄 이동 근거 거래(`method: "criterion_chain"`, 범위 밖이어도 넣음). 기준 거래 뒤 거래는 `after_target: true`이고 심사 근거로 쓰지 않습니다. `direction`은 기준 계좌로 들어오면 `in`, 기준 계좌에서 나가면 `out`, 2단계 연결은 기준 거래보다 앞서면 `in`입니다.
+- `aggregates`: 보내는 계좌의 송금 · 입금, 받는 계좌의 입금 건수와 USD 합계. 창은 기준 ①·②와 같은 `[tx_time − 24h, tx_time]`이고 기준 거래 자신은 뺍니다.
+- `unknowns`: 데이터에 없어 확인할 수 없는 것(데이터 시작 시각 이전 이력, 고객 정보 등).
 
 ### Review — 담당자 의견
 
@@ -159,4 +170,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 |---|---|---|---|
 | v1 | 2026-12-09 | 이성진 | 첫 계약 — Row · Snapshot · REST · Evidence · Review · WebSocket, Kafka 처리 완료 시각 |
 | v2 | 2026-12-09 | 이성진 | 검토 목록 (가) 통합 위험 상위 K로 변경(규칙은 `rule_hits` 표시, 목록 밖 규칙 경보 분리) · 거래 ID `tx_id`, 점수 `score`(raw) · `rank` · 모델 파일 규격(AI 저장소 이름) · Evidence → Related(`method`) · 의견 이력 · 모델 카드 · mock 파일 |
-| **v2.1** | 2026-12-09 | 이성진 | 관련 거래 Row의 `score` · `rank`는 점수 파일에 없는 거래면 `null` (구현 반영) |
+| v2.1 | 2026-12-09 | 이성진 | 관련 거래 Row의 `score` · `rank`는 점수 파일에 없는 거래면 `null` (구현 반영) |
+| **v2.2** | 2026-12-09 | 이성진 | `GET /api/transactions/{tx_id}/case-facts` 추가 (공통 연동 명세 §2 CaseFacts, 기준 ①~④). 기존 경로 · 키 변화 없음 |
