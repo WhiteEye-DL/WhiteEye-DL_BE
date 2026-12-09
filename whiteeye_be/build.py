@@ -36,6 +36,22 @@ def _join_rules(rule_hits: pd.DataFrame) -> pd.Series:
             .groupby("tx_id")["rule_id"].apply(lambda s: ";".join(sorted(set(s)))))
 
 
+def _close_queue(txns, served, rule_hits, minutes, settings: Settings) -> pd.DataFrame:
+    """재생일마다 하루 마감 확정 목록을 미리 계산한다(서버의 close_day와 같은 함수)."""
+    from .close import close_day  # close → related → config 순환을 피하려고 여기서 읽는다
+    from .related import RelatedIndex
+
+    t = txns.assign(day=C.day_of(txns["timestamp"]))
+    serving = C.Serving(txns=t, scores=served, rule_hits=rule_hits, close_queue=pd.DataFrame(),
+                        minutes=minutes, model_cards=[])
+    index = RelatedIndex(t)
+    parts = [close_day(serving, index, d, settings).queue[C.QUEUE_COLUMNS]
+             for d in sorted(served["day"].unique())]
+    if not parts:
+        return pd.DataFrame({c: pd.Series(dtype="int64" if c == "rank" else "object") for c in C.QUEUE_COLUMNS})
+    return pd.concat(parts, ignore_index=True)
+
+
 def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, settings: Settings,
           out_dir: Path, model_cards=()) -> None:
     out_dir = Path(out_dir)
@@ -61,13 +77,15 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
 
     minutes = (txns.assign(minute=txns["timestamp"].dt.floor("min")).groupby("minute").size()
                .rename("n_transactions").reset_index())
-    queue = pd.DataFrame({c: pd.Series(dtype="int64" if c == "rank" else "object") for c in C.QUEUE_COLUMNS})
+    served = served.reset_index(drop=True)
+    rh_served = rh[rh["tx_id"].isin(set(served["tx_id"]))].reset_index(drop=True)
+    queue = _close_queue(txns, served, rh_served, minutes, settings)
 
     files = {
         C.TRANSACTIONS_FILE: txns[C.SERVE_TXN_COLUMNS],
-        C.SCORES_FILE: served.reset_index(drop=True),
-        C.RULE_HITS_FILE: rh[rh["tx_id"].isin(set(served["tx_id"]))].reset_index(drop=True),
-        C.CLOSE_QUEUE_FILE: queue,  # Task 4 close_day가 채운다
+        C.SCORES_FILE: served,
+        C.RULE_HITS_FILE: rh_served,
+        C.CLOSE_QUEUE_FILE: queue,
         C.MINUTES_FILE: minutes[C.MINUTE_COLUMNS],
     }
     for name, df in files.items():
