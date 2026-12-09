@@ -122,3 +122,19 @@ def test_memory_bus_roundtrips_json():
     assert bus.poll("a", "g1") == [{"x": 1}, {"x": 2}]
     assert bus.poll("a", "g1") == []
     assert bus.poll("a", "g2") == [{"x": 1}, {"x": 2}]      # 소비 그룹마다 따로 읽음
+
+
+
+def test_lag_grows_while_marks_do_not_return(served, index):
+    """scorer가 멈춰 mark가 안 돌아오면 처리 지연(실제 초)이 계속 커진다 — 신선도 알림의 근거"""
+    e, p = new(served, index)
+    p.load(DAY, "12:00")
+    assert e.lag_seconds() == 0.0
+    e.set_speed(10); e.play(); e.step(1)
+    w = e.take_window()                                   # 보냈지만 mark가 아직 안 옴
+    sent = e._sent_at[w[-1]]
+    assert e.lag_seconds(now=sent + 7) == pytest.approx(7)
+    for m in p.pub.window(*w):
+        p.bus.put(f"{p.run_id}.transactions", m)
+    p.flush()
+    assert e.lag_seconds() == 0.0

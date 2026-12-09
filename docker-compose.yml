@@ -1,4 +1,5 @@
-# 한 줄 실행: docker compose up -d   (관측 도구는 6d · 6g, 화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
+# 한 줄 실행: docker compose up -d   (Alertmanager는 6g, 화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
+# API :8000 · Grafana :3000 · Prometheus :9090 · audit 지표 :9101
 x-be: &be
   build: .
   image: whiteeye-be:local
@@ -58,6 +59,8 @@ services:
   audit:
     <<: *be
     command: python -m whiteeye_be.audit
+    ports:
+      - "9101:9101"     # 정합성 대조 지표 /metrics
     depends_on:
       kafka: {condition: service_healthy}
       prep: {condition: service_completed_successfully}
@@ -79,6 +82,44 @@ services:
       interval: 10s
       retries: 6
     restart: unless-stopped
+
+  # ---- 관측 (docs/운영_설계.md Task 6d) ----
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:latest
+    command: ["--kafka.server=kafka:29092"]
+    depends_on:
+      kafka: {condition: service_healthy}
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command: ["--config.file=/ops/prometheus.yml", "--web.enable-lifecycle"]
+    volumes:
+      - ./ops:/ops:ro
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      retries: 6
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"         # 로그인 없이 보기 전용
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/whiteeye-ops.json
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 10s
+      retries: 6
 
 volumes:
   whiteeye-data:

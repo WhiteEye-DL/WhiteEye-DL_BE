@@ -8,8 +8,9 @@ from whiteeye_be.stream import Publisher, alerts_topic, score_messages, scores_b
 
 
 class Pump:
-    def __init__(self, engine, serving, bus: MemoryBus | None = None, run_id: str = "test"):
+    def __init__(self, engine, serving, bus: MemoryBus | None = None, run_id: str = "test", apply=None):
         self.e, self.bus, self.run_id = engine, bus or MemoryBus(), run_id
+        self.apply = apply or engine.apply   # API 테스트는 app.state.handle (지표까지)
         self.pub = Publisher(serving)
         self.scores = scores_by_id(serving)
 
@@ -22,7 +23,7 @@ class Pump:
             self.bus.put(al, m)
         events: list[str] = []
         for m in self.bus.poll(al, "api"):
-            events += self.e.apply(m)
+            events += self.apply(m)
         return events
 
     def load(self, day, start=None):

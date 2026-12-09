@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 import uuid
 from datetime import datetime
 
@@ -56,6 +57,8 @@ class ReplayEngine:
         self.received = Received()
         self.sent_until = pd.Timestamp(day) - pd.Timedelta(microseconds=1)
         self.seq = 0
+        self._sent_at: dict[int, float] = {}   # 창 seq → 보낸 실제 시각
+        self._acked = 0
         self.seen_queue: set[str] = set()
         self.first_seen: dict[str, datetime] = {}
 
@@ -86,6 +89,7 @@ class ReplayEngine:
         if self.t <= self.sent_until:
             return None
         self.seq += 1
+        self._sent_at[self.seq] = time.time()
         w = (self.load_id, self.day, self.sent_until, self.t, self.seq)
         self.sent_until = self.t
         return w
@@ -96,6 +100,9 @@ class ReplayEngine:
         self.received.apply(msg)
         if msg["kind"] != "mark":
             return []
+        self._acked = max(self._acked, int(msg["seq"]))
+        for s in [s for s in self._sent_at if s <= self._acked]:
+            del self._sent_at[s]
         if self.close is None and self.received.watermark is not None and self.received.watermark >= self.midnight:
             self.close = close_day(self._serving_received(), self.index, self.day, self.settings)
             self.playing = False
@@ -117,9 +124,14 @@ class ReplayEngine:
             return day_end(self.day)
         return min(self.t, self.watermark)
 
-    def lag_seconds(self) -> float:
-        """실제 시간 초로 본 처리 지연 = (t − watermark) ÷ 재생 속도"""
-        return max((self.t - self.watermark).total_seconds(), 0.0) / SPEEDS[self.speed]
+    def lag_seconds(self, now: float | None = None) -> float:
+        """처리 지연(실제 초) = 아직 mark가 안 돌아온 가장 오래된 창을 보낸 뒤 흐른 시간. 다 돌아왔으면 0.
+
+        mark를 받을 때만 재면 통로가 멈췄을 때(scorer 장애) 지연이 안 보이므로, 틱마다 이 값을 잰다.
+        """
+        if not self._sent_at:
+            return 0.0
+        return max((now if now is not None else time.time()) - self._sent_at[min(self._sent_at)], 0.0)
 
     def scores(self) -> pd.DataFrame:
         return self.received.frame(ROW_COLUMNS)

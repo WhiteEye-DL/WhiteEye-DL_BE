@@ -94,7 +94,8 @@ class KafkaBus:
         finally:
             await admin.close()
         self._producer = AIOKafkaProducer(bootstrap_servers=self.bootstrap, value_serializer=dumps,
-                                          key_serializer=lambda k: k.encode() if k else None, linger_ms=5)
+                                          key_serializer=lambda k: k.encode() if k else None, linger_ms=5,
+                                          max_batch_size=1024 * 1024)  # 운영기록 개선 1: 16KB → 1MB
         await self._producer.start()
 
     async def stop(self) -> None:

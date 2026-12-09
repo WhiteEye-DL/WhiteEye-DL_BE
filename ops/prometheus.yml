@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 5s        # 재생 하루가 2분 24초라 짧게
+  evaluation_interval: 15s
+
+rule_files:
+  - /ops/rules/slo.yml
+
+scrape_configs:
+  - job_name: api
+    static_configs: [{targets: ["api:8000"]}]
+  - job_name: audit
+    static_configs: [{targets: ["audit:9101"]}]
+  - job_name: kafka
+    static_configs: [{targets: ["kafka-exporter:9308"]}]

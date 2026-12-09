@@ -30,7 +30,7 @@ def eng(c):
 def pump(c) -> list[str]:
     """메모리 통로를 다 비운다 (운영에서는 scorer · 받는 쪽 작업이 함)"""
     st = c.app.state
-    return Pump(st.engine, st.serving, st.bus, run_id="whiteeye").flush()
+    return Pump(st.engine, st.serving, st.bus, run_id="whiteeye", apply=st.handle).flush()
 
 
 def run(c, secs) -> list[str]:

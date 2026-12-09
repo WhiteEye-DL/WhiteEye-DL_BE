@@ -45,7 +45,7 @@ async def replay_day(served, day, speed=60):
             closed.set()
 
     tasks = [asyncio.create_task(run_scorer(bus, scores_by_id(served), run_id, group=f"{run_id}-scorer")),
-             asyncio.create_task(run_receiver(bus, e, run_id, on_mark=on_mark))]
+             asyncio.create_task(run_receiver(bus, e.apply, run_id, on_mark=on_mark))]
     await asyncio.sleep(2)                                   # 소비자 준비
     e.load(day); e.set_speed(speed); e.play()
     tick_times = []
