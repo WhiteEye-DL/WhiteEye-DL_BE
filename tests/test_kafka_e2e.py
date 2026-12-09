@@ -50,7 +50,7 @@ def require_kafka():
     pytest.skip("Kafka가 안 떠 있음")
 
 
-async def replay_day(served, day, speed=60):
+async def replay_day(served, day, speed=60, duplicate_window=False):
     run_id = f"test-{uuid.uuid4().hex[:8]}"               # 테스트마다 새 토픽
     bus = KafkaBus(BOOTSTRAP, [txn_topic(run_id), alerts_topic(run_id)])
     await bus.start()
@@ -72,7 +72,11 @@ async def replay_day(served, day, speed=60):
         while (w := e.take_window()) is not None or e.playing:
             if w:
                 t0 = time.perf_counter()
-                await publish_window(bus, pub, run_id, *w)
+                sent = await publish_window(bus, pub, run_id, *w)
+                if duplicate_window and sent:
+                    # Kafka의 최소 한 번 전달로 같은 창과 표지가 다시 올 수 있다.
+                    await publish_window(bus, pub, run_id, *w)
+                    duplicate_window = False
                 await bus.flush()
                 tick_times.append(time.perf_counter() - t0)
             e.step(1.0)
@@ -86,12 +90,13 @@ async def replay_day(served, day, speed=60):
 
 
 def test_kafka_full_day_matches_scores(served):
-    e, index, ticks = asyncio.run(replay_day(served, "2022-09-09"))
+    e, index, ticks = asyncio.run(replay_day(served, "2022-09-09", duplicate_window=True))
     want_ids = set(served.scores.loc[served.scores["day"] == "2022-09-09", "tx_id"])
     assert set(e.received.rows) == want_ids
     want = close_day(served, index, "2022-09-09", Settings(k=K)).queue[QUEUE_COLUMNS].reset_index(drop=True)
     assert e.close.queue[QUEUE_COLUMNS].reset_index(drop=True).astype(str).equals(want.astype(str))
     n = int((served.txns["day"] == "2022-09-09").sum())
+    assert e.processed() == n
     print(f"\n[1시간 속도] 틱 {len(ticks)}개, 거래 {n}건, 틱당 보내기 최대 {max(ticks)*1000:.0f}ms "
           f"평균 {sum(ticks)/len(ticks)*1000:.0f}ms → 초당 약 {n/len(ticks):.0f}건/틱")
 
