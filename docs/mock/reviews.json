@@ -1,0 +1,44 @@
+[
+  {
+    "id": 10,
+    "tx_id": "4100037",
+    "day": "2022-09-09",
+    "opinion": "investigate",
+    "reason": "연쇄 이동 패턴, 상대 계좌 추가 확인 필요",
+    "related_tx_ids": [
+      "4105000",
+      "4105001"
+    ],
+    "visible_until": "2022-09-10T00:00:00",
+    "alert_received_at": "2026-12-09T14:58:40",
+    "created_at": "2026-12-09T15:01:11"
+  },
+  {
+    "id": 11,
+    "tx_id": "4100074",
+    "day": "2022-09-09",
+    "opinion": "priority_report",
+    "reason": "단기간 분산 송금 후 재집결",
+    "related_tx_ids": [
+      "4105000",
+      "4105001"
+    ],
+    "visible_until": "2022-09-10T00:00:00",
+    "alert_received_at": "2026-12-09T14:58:40",
+    "created_at": "2026-12-09T15:02:11"
+  },
+  {
+    "id": 12,
+    "tx_id": "4100148",
+    "day": "2022-09-09",
+    "opinion": "exclude",
+    "reason": "정기 급여 이체로 확인",
+    "related_tx_ids": [
+      "4105000",
+      "4105001"
+    ],
+    "visible_until": "2022-09-10T00:00:00",
+    "alert_received_at": "2026-12-09T14:58:40",
+    "created_at": "2026-12-09T15:04:11"
+  }
+]
