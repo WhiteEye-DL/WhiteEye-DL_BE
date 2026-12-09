@@ -1,4 +1,7 @@
 FROM python:3.13-slim
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.source="https://github.com/WhiteEye-DL/WhiteEye-DL_BE" \
+      org.opencontainers.image.revision="$VCS_REF"
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

@@ -62,10 +62,12 @@ flowchart LR
 
 ## ▶️ 실행
 
-**한 줄로 (Docker Desktop 필요)** — Kafka · scorer · audit · API가 뜨고, 서빙 파일이 없으면 예시 데이터를 만들어 실행해요.
+**Docker Compose로 실행** — Kafka · scorer · audit · API가 뜨고, 서빙 파일이 없으면 예시 데이터를 만들어 실행해요.
 
 ```bash
-docker compose up -d --build     # http://localhost:8000/api/days
+docker compose pull --ignore-buildable
+docker compose build prep                    # 로컬 소스로 공유 백엔드 이미지 빌드
+docker compose up -d --no-build --pull never # http://localhost:8000/api/days
 docker compose ps                # Kafka · scorer · audit · API 상태 확인
 docker compose down              # 데이터 볼륨을 유지한 채 끄기
 ```
@@ -129,6 +131,7 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 | 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
 | 관측 | Prometheus 3.16 (SLO 기록 규칙 · burn rate 알림, promtool 단위 테스트) · Grafana 13.4 · kafka-exporter |
 | 준법감시 · 업무 알림 | Grafana · Prometheus · Alertmanager (Slack 웹훅 연결 가능) |
+| CD | main의 CI 성공 후 GHCR 이미지 발행 · [배포 설정](docs/배포.md) |
 
 ### 준법감시 대시보드
 
