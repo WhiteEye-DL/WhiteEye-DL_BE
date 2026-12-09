@@ -62,9 +62,10 @@
 | 4 | 하루 마감 · 확정 목록 | #7 | 합쳐짐 |
 | 5 | 재생 엔진 | #8 | 열림 |
 | 6 | API · WebSocket · 의견 저장 | #9 (#8 위에 쌓음) | 열림 |
-| 6b | Kafka 재생 통로 | 이 PR (#9 위에 쌓음) | 열림 |
-| **6c** | **compose 한 줄 실행 · scorer/audit 분리 — 다음 할 일** | — | |
-| 6d~6i, 7~10 | compose · 관측 · 복구 · CI · 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
+| 6b | Kafka 재생 통로 | #11 (#9 위에 쌓음) | 열림 |
+| 6c | compose 한 줄 실행 · scorer/audit 분리 | #11 위에 쌓은 PR | 열림 |
+| **6d** | **관측 — SLO · 정합성 대조 · 운영 대시보드 — 다음 할 일** (`docs/운영_설계.md` B · C) | — | |
+| 6e~6i, 7~10 | compose · 관측 · 복구 · CI · 알림 · CD · (추적) · FE · 확인 | — | 계획에 있음 |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
 - 목록 동점은 모델 `rank_in_day` 순 (tx_id 문자열 정렬 문제 회피)
@@ -73,6 +74,8 @@
 - API 테스트는 `create_app(settings, start_ticker=False)` — 1초 틱이 테스트와 경쟁하지 않게. 틱 경로는 uvicorn을 직접 띄워 확인함
 - 관련 거래 중 점수 파일에 없는 거래는 `score` · `rank`가 `null` (API.md v2.1)
 - 6b: 엔진은 `step`(t 올리기) · `take_window`(보낼 창) · `apply`(받은 메시지)로 나뉨. 테스트는 `tests/pipeline.py`의 `Pump`로 메모리 통로를 동기로 비움. 메시지마다 `load`(재생 load마다 새 값)를 넣어 이전 재생의 늦은 메시지를 버림
+- 6c: compose의 `fe` 서비스는 FE가 API를 읽게 되는 Task 7에서 붙임(지금 FE는 시안). 가짜 데이터는 `prep` 컨테이너가 만들고, compose의 K 기본값은 20(실제 데이터는 `WHITEEYE_K=500`)
+- 6c: KafkaBus는 그룹이 있으면 자동 커밋을 끄고, mark 처리 뒤 flush → commit (최소 한 번 전달). scorer · audit 상태 확인은 심장 박동 파일(`whiteeye_be/health.py`)
 - 6b 측정(가짜 데이터, 1시간 속도): 틱당 약 121건 보내기 평균 74ms · 최대 143ms → 메시지 한 건씩 `await send`라 실제 데이터(틱당 약 1.8만 건)에서는 느릴 것. **6d 개선 사례 후보**(보내기를 묶어서)
 - 배포 대상 미정. CD(6h)는 저장소 변수 `DEPLOY_TARGET`(빈값=건너뜀 / `vm` / `render`)로 갈림. Render 무료는 Kafka를 못 올려서 전체 시연은 VM + compose 쪽이 유력
 

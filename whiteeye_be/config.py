@@ -23,6 +23,7 @@ class Settings:
     tick_seconds: float = 1.0
     kafka: str = "localhost:9092"
     run_id: str = "whiteeye"
+    scorer_in_app: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -32,4 +33,5 @@ class Settings:
             db_path=Path(os.environ.get("WHITEEYE_DB_PATH", "data/reviews.sqlite")),
             kafka=os.environ.get("WHITEEYE_KAFKA", "localhost:9092"),
             run_id=os.environ.get("WHITEEYE_RUN_ID", "whiteeye"),
+            scorer_in_app=os.environ.get("WHITEEYE_SCORER_IN_APP", "0") == "1",
         )
