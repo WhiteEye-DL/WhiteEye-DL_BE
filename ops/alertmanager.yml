@@ -1,0 +1,15 @@
+route:
+  receiver: discard
+  group_by: [team, alertname, day]
+  routes:
+    - receiver: compliance
+      matchers:
+        - team="compliance"
+    - receiver: ops
+      matchers:
+        - team="ops"
+
+receivers:
+  - name: discard
+  - name: compliance
+  - name: ops

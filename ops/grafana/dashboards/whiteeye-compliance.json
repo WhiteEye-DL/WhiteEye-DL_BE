@@ -1,0 +1,434 @@
+{
+  "uid": "whiteeye-compliance",
+  "title": "WhiteEye 준법감시",
+  "tags": [
+    "whiteeye",
+    "준법감시"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "sample",
+        "label": "예시 데이터",
+        "type": "custom",
+        "query": "실제와 예시 : false|true,실제만 : false,예시만 : true",
+        "current": {
+          "selected": true,
+          "text": "실제와 예시",
+          "value": "false|true"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "실제와 예시",
+            "value": "false|true"
+          },
+          {
+            "selected": false,
+            "text": "실제만",
+            "value": "false"
+          },
+          {
+            "selected": false,
+            "text": "예시만",
+            "value": "true"
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "규칙별 경보 대비 제외율 · ${sample:text}",
+      "description": "확정 경보 중 최신 의견이 제외인 건의 비율입니다. 한 거래에 규칙이 여러 개 있으면 규칙별로 각각 집계합니다.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum by (rule_id) (whiteeye_reviews{sample=~\"${sample:raw}\",opinion=\"exclude\",rule_id!=\"-\"} ) or on (rule_id) (0 * sum by (rule_id) (whiteeye_alerts{sample=~\"${sample:raw}\",rule_id!=\"-\"} ))) / sum by (rule_id) (whiteeye_alerts{sample=~\"${sample:raw}\",rule_id!=\"-\"} )",
+          "legendFormat": "{{rule_id}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "규칙 적용 여부별 검토 결과",
+      "description": "확정 목록의 최신 의견입니다. 거래마다 한 번만 집계합니다.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (opinion) (whiteeye_review_rule_presence{sample=~\"${sample:raw}\",source=\"queue\",has_rule=\"true\"})",
+          "legendFormat": "규칙 있음 · {{opinion}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (opinion) (whiteeye_review_rule_presence{sample=~\"${sample:raw}\",source=\"queue\",has_rule=\"false\"})",
+          "legendFormat": "규칙 없음 · {{opinion}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "검토 사유 확인",
+      "description": "공백을 제외하고 5자 미만인 사유와 같은 문장이 3회 이상 나온 의견의 건수입니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum (whiteeye_review_reason_short{sample=~\"${sample:raw}\"})",
+          "legendFormat": "짧은 사유",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum (whiteeye_review_reason_repeated{sample=~\"${sample:raw}\"})",
+          "legendFormat": "반복 사유",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "마감 목록 미검토 건수",
+      "description": "선택한 데이터의 확정 목록에서 의견이 없는 거래를 날짜별로 표시합니다.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (day) (whiteeye_queue_pending{sample=~\"${sample:raw}\"})",
+          "legendFormat": "{{day}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "경보부터 의견 저장까지 걸린 시간",
+      "description": "p50과 p90은 실제와 예시 데이터를 각각 계산합니다. sample=true는 예시입니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "whiteeye_review_latency_seconds{sample=~\"${sample:raw}\",quantile=\"0.5\"}",
+          "legendFormat": "p50 · sample={{sample}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "whiteeye_review_latency_seconds{sample=~\"${sample:raw}\",quantile=\"0.9\"}",
+          "legendFormat": "p90 · sample={{sample}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "목록 밖 규칙 경보 건수",
+      "description": "날짜별로 확정된 목록 밖 규칙 경보입니다.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (day) (whiteeye_rule_outside{sample=~\"${sample:raw}\"})",
+          "legendFormat": "{{day}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "목록 밖 규칙 경보 검토 비율",
+      "description": "날짜별 전체 경보 중 의견이 저장된 경보의 비율입니다.",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (day) (whiteeye_rule_outside_reviewed{sample=~\"${sample:raw}\"}) / (sum by (day) (whiteeye_rule_outside{sample=~\"${sample:raw}\"}) > 0)",
+          "legendFormat": "{{day}}",
+          "instant": true,
+          "range": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      }
+    }
+  ]
+}

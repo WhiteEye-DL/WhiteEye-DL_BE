@@ -56,3 +56,10 @@ jobs:
       - name: Kafka 종료
         if: always()
         run: docker compose down -v
+
+  observability:
+    name: Prometheus 규칙과 알림 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check_rules.sh

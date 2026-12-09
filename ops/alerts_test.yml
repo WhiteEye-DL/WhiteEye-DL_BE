@@ -1,0 +1,79 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_rule_outside{day="2022-09-09",sample="false"}'
+        values: '8+0x245'
+      - series: 'whiteeye_rule_outside_reviewed{day="2022-09-09",sample="false"}'
+        values: '0+0x240 1+0x4'
+      - series: 'whiteeye_review_day_closed_timestamp_seconds{day="2022-09-09",sample="false"}'
+        values: '0+0x245'
+      - series: 'whiteeye_rule_outside{day="2022-09-09",sample="true"}'
+        values: '5+0x245'
+      - series: 'whiteeye_rule_outside_reviewed{day="2022-09-09",sample="true"}'
+        values: '0+0x245'
+      - series: 'whiteeye_review_day_closed_timestamp_seconds{day="2022-09-09",sample="true"}'
+        values: '0+0x245'
+    alert_rule_test:
+      - eval_time: 59m45s
+        alertname: WhiteEyeRuleOutsideUnreviewed
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: WhiteEyeRuleOutsideUnreviewed
+        exp_alerts:
+          - exp_labels: {day: "2022-09-09", sample: "false", team: compliance, severity: ticket}
+            exp_annotations: {summary: "2022-09-09 목록 밖 규칙 경보 8건이 아직 검토되지 않음"}
+      - eval_time: 1h15s
+        alertname: WhiteEyeRuleOutsideUnreviewed
+        exp_alerts: []
+
+  - interval: 15s
+    input_series:
+      - series: 'whiteeye_queue_pending{day="2022-09-09",sample="false"}'
+        values: '5+0x8 0+0x4'
+      - series: 'whiteeye_queue_pending{day="2022-09-09",sample="true"}'
+        values: '6+0x13'
+      - series: 'whiteeye_watermark_lag_seconds'
+        values: '301+0x4 0+0x8'
+      - series: 'whiteeye_review_reason_short{sample="false",opinion="exclude"}'
+        values: '0+0x3 2+0x24'
+      - series: 'whiteeye_review_reason_short{sample="true",opinion="exclude"}'
+        values: '0+0x3 9+0x24'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: WhiteEyePendingAfterClose
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: WhiteEyePendingAfterClose
+        exp_alerts:
+          - exp_labels: {day: "2022-09-09", sample: "false", team: compliance, severity: ticket}
+            exp_annotations: {summary: "2022-09-09 마감 목록 미검토 5건"}
+      - eval_time: 2m15s
+        alertname: WhiteEyePendingAfterClose
+        exp_alerts: []
+      - eval_time: 45s
+        alertname: WhiteEyeScorerLag
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: WhiteEyeScorerLag
+        exp_alerts:
+          - exp_labels: {team: ops, severity: page}
+            exp_annotations: {summary: "scorer 처리 지연이 300초를 넘음"}
+      - eval_time: 1m15s
+        alertname: WhiteEyeScorerLag
+        exp_alerts: []
+      - eval_time: 45s
+        alertname: WhiteEyeShortReasons
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: WhiteEyeShortReasons
+        exp_alerts:
+          - exp_labels: {sample: "false", opinion: exclude, team: compliance, severity: ticket}
+            exp_annotations: {summary: "제외 사유가 5자 미만인 의견 2건"}
+      - eval_time: 6m
+        alertname: WhiteEyeShortReasons
+        exp_alerts: []

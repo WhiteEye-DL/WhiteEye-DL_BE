@@ -1,4 +1,4 @@
-# 한 줄 실행: docker compose up -d   (Alertmanager는 6g, 화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
+# 한 줄 실행: docker compose up -d   (화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
 # API :8000 · Grafana :3000 · Prometheus :9090 · audit 지표 :9101
 x-be: &be
   build: .
@@ -103,6 +103,18 @@ services:
       interval: 10s
       retries: 6
 
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    entrypoint: ["/bin/sh", "/ops/alertmanager-entrypoint.sh"]
+    command: ["--cluster.listen-address="]
+    environment:
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      SLACK_OPS_WEBHOOK_URL: ${SLACK_OPS_WEBHOOK_URL:-}
+    volumes:
+      - ./ops:/ops:ro
+      - whiteeye-alerts:/alertmanager
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:13.4.0
     environment:
@@ -123,3 +135,4 @@ services:
 
 volumes:
   whiteeye-data:
+  whiteeye-alerts:

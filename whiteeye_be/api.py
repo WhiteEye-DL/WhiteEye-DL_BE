@@ -19,7 +19,7 @@ from pydantic import BaseModel, field_validator
 from .bus import Bus, KafkaBus
 from .config import Settings
 from .contracts import load_serving
-from .metrics import Metrics
+from .metrics import ComplianceCollector, Metrics
 from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
@@ -55,6 +55,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         app.state.index = index
         app.state.engine = ReplayEngine(serving, index, settings)
         app.state.store = ReviewStore(settings.db_path)
+        compliance = ComplianceCollector(app.state.store)
+        app.state.metrics.registry.register(compliance)
         app.state.clients = set()
         app.state.scores_by_tx = serving.scores.set_index("tx_id")
         app.state.txns_by_tx = serving.txns.set_index("tx_id")
@@ -77,6 +79,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         await app.state.bus.stop()
+        app.state.metrics.registry.unregister(compliance)
 
     app = FastAPI(title="WhiteEye BE", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -114,6 +117,10 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             cq = app.state.serving.close_queue
             want = set(cq.loc[cq["day"] == e.day, "tx_id"])
             m.close_mismatch.labels(day=e.day).set(len(want ^ set(e.close.queue["tx_id"])))
+            alerts = [(tx_id, [hit["rule_id"] for hit in e._reasons.get(tx_id, [])], in_queue)
+                      for frame, in_queue in ((e.close.queue, True), (e.close.rule_outside, False))
+                      for tx_id in frame["tx_id"]]
+            app.state.store.capture_day(e.day, alerts)
         return events
 
     app.state.handle = handle
@@ -288,8 +295,10 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         rel = related_of(body.tx_id)
         day = str(app.state.txns_by_tx.loc[body.tx_id, "day"])
         seen = e.first_seen.get(body.tx_id)
+        rules = [hit["rule_id"] for hit in e._reasons.get(body.tx_id, [])]
         return app.state.store.add(body, day, [i.tx_id for i in rel.items], e.cut.isoformat(),
-                                   seen.isoformat(timespec="seconds") if seen else None)
+                                   seen.isoformat(timespec="seconds") if seen else None,
+                                   rule_ids=rules, in_queue=body.tx_id in set(e._queue()["tx_id"]))
 
     @app.get("/api/reviews")
     def list_reviews(day: str | None = None):
