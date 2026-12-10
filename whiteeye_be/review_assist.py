@@ -1,0 +1,210 @@
+"""RAG 심사 의견 생성 · 검증 (공통 연동 명세 §3 · §3-1 · §5).
+
+생성기는 `generate(case_facts, retrieved) -> review_opinion` 한 가지 모양이다. 유료 LLM API는 부르지 않는다(D-F2).
+- template: CaseFacts 값으로 만든 템플릿 문장(값 주소 refs를 붙임). 항상 쓸 수 있고, 검증 실패 때 대체 문장으로도 쓴다.
+- stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`에서 읽는다(이재혁 생성 시험 결과).
+
+검증은 AI 저장소 `feat/review-validator`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
+검증 실패(`severity=error`) 문장은 화면 · 보고서에 내보내지 않고, 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾼다.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+from .vendor.review_validator import CaseFacts as VCaseFacts
+from .vendor.review_validator import annotate_opinion, validate_opinion
+
+PROMPT_VERSION = "template-v1"
+CHECKS = ["거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+          "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요."]
+
+
+def _tx(t: str) -> str:
+    return f"TX{t}"
+
+
+def _template_facts(f: dict) -> list[dict]:
+    t, tid = f["target"], f["target"]["tx_id"]
+    a = f["aggregates"]
+    out = [{
+        "text": (f"거래 {_tx(tid)}는 {t['timestamp'][:16].replace('T', ' ')}에 {t['sender']} 계좌에서 "
+                 f"{t['receiver']} 계좌로 {t['amount_paid']:,.2f} {t['payment_currency']}를 "
+                 f"{t['payment_format']} 방식으로 보낸 거래입니다."),
+        "refs": [f"tx:{tid}.{k}" for k in ("timestamp", "sender", "receiver", "amount_paid", "payment_currency",
+                                           "payment_format")],
+    }, {
+        "text": f"USD로 환산하면 약 {t['amount_usd']:,.2f} USD입니다.",
+        "refs": [f"tx:{tid}.amount_usd"],
+    }, {
+        "text": (f"보내는 계좌는 직전 하루 동안 {a['sender_out_24h_count']}건을 보내고 "
+                 f"{a['sender_in_24h_count']}건을 받았습니다."),
+        "refs": ["agg:sender_out_24h_count", "agg:sender_in_24h_count"],
+    }, {
+        "text": f"받는 계좌는 직전 하루 동안 {a['receiver_in_24h_count']}건을 받았습니다.",
+        "refs": ["agg:receiver_in_24h_count"],
+    }]
+    return out
+
+
+def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
+    v, cid = c["values"], c["id"]
+    if cid == 1:
+        return (f"① 분산 송금: 24시간 안에 서로 다른 {v['n_receivers']}곳으로 보냈습니다.", ["crit:1.n_receivers"])
+    if cid == 2:
+        return (f"② 입금 후 송금: 24시간 안에 받은 금액이 이번 송금액의 {v['recv_ratio'] * 100:.1f}%입니다.",
+                ["crit:2.recv_ratio"])
+    if cid == 3:
+        return (f"③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 {v['chain_depth']}단계로 이어져 보내는 계좌로 들어옵니다.",
+                ["crit:3.chain_depth"])
+    if cid == 4:
+        # 검증기(AI main 2dfc77b)는 '급증'이 든 문장에 crit:4.multiple · 평균류 agg만 기준선 근거로 받는다.
+        # BE 값 이름(paid_to_median_ratio)은 아직 못 알아봐서, 이름이 맞춰질 때까지 '급증' 없이 쓴다.
+        return (f"④ 큰 금액 송금: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
+                f"{v['paid_to_median_ratio']:.1f}배입니다.",
+                ["crit:4.n_prior_sends", "crit:4.paid_to_median_ratio"])
+    return None
+
+
+def template_opinion(f: dict) -> dict:
+    crit = []
+    for c in f["criteria"]:
+        if c["met"]:
+            got = _criterion_text(c)
+            if got:
+                crit.append({"id": c["id"], "text": got[0], "refs": got[1]})
+    basis = [r for x in crit for r in x["refs"]]
+    inferences = ([{"text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+                    "basis_refs": basis}] if basis else [])
+    return {
+        "case_id": f["case_id"],
+        "facts": _template_facts(f),
+        "inferences": inferences,
+        "criteria": crit,
+        "citations": [],
+        # 날짜 · 건수가 든 unknowns는 검증기가 값 주소로 확인할 수 없어 뺀다(CaseFacts · 보고서 6번 칸에는 그대로 있음)
+        "missing_info": [u for u in f["unknowns"] if not any(ch.isdigit() for ch in u)],
+        "additional_checks": list(CHECKS),
+        "ai_recommendation": "recommend_investigation",
+        "generator": {"mode": "template", "model": None, "runtime": "WhiteEye BE",
+                      "prompt_version": PROMPT_VERSION, "kb_version": None},
+    }
+
+
+class Generator(Protocol):
+    mode: str
+
+    def generate(self, case_facts: dict, retrieved: list[dict]) -> dict | None: ...
+
+
+class TemplateGenerator:
+    mode = "template"
+
+    def generate(self, case_facts: dict, retrieved: list[dict]) -> dict:
+        return template_opinion(case_facts)
+
+
+class StoredGenerator:
+    """`<root>/<case_id>.json`을 읽는다. 없으면 None(생성 불가)."""
+    mode = "stored"
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def generate(self, case_facts: dict, retrieved: list[dict]) -> dict | None:
+        p = self.root / f"{case_facts['case_id']}.json"
+        if not p.exists():
+            return None
+        return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _validation(res) -> dict[str, Any]:
+    return {"ok": res.ok, "issues": [{"code": i.code, "where": i.where, "message": i.message,
+                                      "severity": i.severity} for i in res.issues]}
+
+
+def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None) -> dict:
+    """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of}.
+
+    status: ready(error 없음) · blocked(error 문장 있음 — 그 문장은 ai_assist에서 빼고 sentences에 이유를 남김) ·
+    failed(생성 결과 없음 · 형식 오류)."""
+    now = datetime.now().isoformat(timespec="seconds")
+    base = {"generated_at": now, "as_of": case_facts["as_of"], "mode": generator.mode}
+    op = generator.generate(case_facts, retrieved or [])
+    if op is None:
+        return {**base, "status": "failed", "ai_assist": None, "validation": None, "sentences": [],
+                "reason": "생성 결과 없음"}
+    facts = VCaseFacts.from_dict(case_facts)
+    res = validate_opinion(op, facts)
+    sentences = annotate_opinion(op, res)
+    if any(i.where in ("case_id", "ai_recommendation", "opinion") or i.code.startswith("SCHEMA")
+           for i in res.issues if i.severity == "error"):
+        return {**base, "status": "failed", "ai_assist": None, "validation": _validation(res),
+                "sentences": sentences, "reason": "형식 · 권고 오류"}
+    blocked = {s["where"] for s in sentences if s["status"] == "blocked"}
+    shown = {k: v for k, v in op.items()}
+    for key in ("facts", "inferences", "criteria", "additional_checks", "missing_info", "citations"):
+        shown[key] = [s for i, s in enumerate(op.get(key, []) or []) if f"{key}[{i}]" not in blocked]
+    replaced = False
+    if op.get("facts") and not shown["facts"]:
+        shown["facts"] = _template_facts(case_facts)   # 사실 문장이 전부 실패 → CaseFacts 템플릿 문장
+        replaced = True
+    return {**base, "status": "blocked" if blocked else "ready", "ai_assist": shown,
+            "validation": _validation(res), "sentences": sentences, "facts_replaced_by_template": replaced}
+
+
+def public_assist(result: dict) -> dict:
+    """내부 검증 결과에서 화면과 보고서에 내보낼 필드만 고른다."""
+    failed = result["status"] == "failed"
+    hidden = {s["where"] for s in result["sentences"] if failed or s["status"] == "blocked"}
+    if not failed and not hidden:
+        return result
+    sentences = [
+        {"where": s["where"], "codes": s["codes"]} if s["where"] in hidden else s
+        for s in result["sentences"]
+    ]
+    validation = result["validation"]
+    if validation is not None:
+        # 진단 문구에도 검증에서 걸린 금액이나 인용 조각이 섞일 수 있다.
+        issues = [
+            {**issue, "message": "검증을 통과하지 못한 결과의 세부 내용은 숨겼습니다."}
+            if failed or issue["where"] in hidden else issue
+            for issue in validation["issues"]
+        ]
+        validation = {**validation, "issues": issues}
+    return {**result, "sentences": sentences, "validation": validation}
+
+
+def make_generator(mode: str, store: Path) -> Generator:
+    if mode == "template":
+        return TemplateGenerator()
+    if mode == "stored":
+        return StoredGenerator(store)
+    raise ValueError(f"알 수 없는 생성 방식 {mode!r} (template · stored)")
+
+
+class AssistStore:
+    """생성 · 검증 결과를 쌓아 둔다(덮어쓰지 않음). 화면은 가장 최근 것을 읽는다."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.db_path) as c:
+            c.execute("CREATE TABLE IF NOT EXISTS review_assist (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                      " tx_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL)")
+            c.execute("CREATE INDEX IF NOT EXISTS review_assist_tx ON review_assist(tx_id)")
+
+    def add(self, tx_id: str, body: dict) -> dict:
+        with sqlite3.connect(self.db_path) as c:
+            c.execute("INSERT INTO review_assist (tx_id, body, created_at) VALUES (?,?,?)",
+                      (tx_id, json.dumps(body, ensure_ascii=False), body["generated_at"]))
+        return body
+
+    def latest(self, tx_id: str) -> dict | None:
+        with sqlite3.connect(self.db_path) as c:
+            row = c.execute("SELECT body FROM review_assist WHERE tx_id=? ORDER BY id DESC LIMIT 1",
+                            (tx_id,)).fetchone()
+        return json.loads(row[0]) if row else None

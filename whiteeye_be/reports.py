@@ -86,6 +86,10 @@ class RoleClash(Exception):
     """검토자가 이 보고서의 어느 버전을 쓴 사람과 같음(업무규정 제82조 제2항)."""
 
 
+def _reviewer_line(review: dict) -> str:
+    return f"담당자 의견: {OPINION_NAMES[review['opinion']]} — {review['reason']}"
+
+
 def _narrative(facts: dict, review: dict) -> str:
     t = facts["target"]
     met = [CRITERION_NAMES.get(c["id"], f"기준 {c['id']}") for c in facts["criteria"] if c["met"]]
@@ -97,9 +101,17 @@ def _narrative(facts: dict, review: dict) -> str:
             f"담당자 의견: {OPINION_NAMES[review['opinion']]} — {review['reason']}")
 
 
-def draft_from(facts: dict, review: dict, now: str) -> dict:
-    """CaseFacts와 담당자 최신 의견으로 1판을 만든다. LLM 없이 템플릿 문장만 쓴다."""
+def _assist_narrative(ai: dict) -> str:
+    """검증을 통과해 화면에 내보낸 문장만 잇는다(검증 실패 문장은 이미 빠져 있음)."""
+    parts = [s["text"] for k in ("facts", "criteria", "inferences") for s in ai.get(k, [])]
+    return " ".join(parts)
+
+
+def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) -> dict:
+    """CaseFacts와 담당자 최신 의견으로 1판을 만든다. 검증을 거친 심사 의견(assist)이 있으면 그 문장 · 인용 ·
+    검증 결과를 쓰고, 없으면 템플릿 문장만 쓴다. AI 권고는 담당자 의견과 다른 칸에 둔다."""
     t = facts["target"]
+    ai = (assist or {}).get("ai_assist")
     return {
         "report_id": f"R-{facts['case_id']}",
         "case_id": facts["case_id"],
@@ -126,7 +138,10 @@ def draft_from(facts: dict, review: dict, now: str) -> dict:
                 "rank_in_day": facts["rank_in_day"],
                 "model_run_id": facts["model_run_id"],
                 "reviewer_opinion": {k: review[k] for k in ("opinion", "reason", "created_at")},
-                "narrative": _narrative(facts, review),   # 생성 서술(읽기 전용)
+                "ai_recommendation": ai["ai_recommendation"] if ai else None,
+                # 생성 방식 · 시각: 템플릿 · 저장본 · 실제 RAG 문장을 구분한다
+                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at")} if ai else None,
+                "narrative": (_assist_narrative(ai) + " " + _reviewer_line(review)) if ai else _narrative(facts, review),  # 생성 서술(읽기 전용)
                 "reviewer_narrative": "",                  # 담당자가 덧붙이는 서술
             },
             "6_analysis_notes": {
@@ -136,8 +151,8 @@ def draft_from(facts: dict, review: dict, now: str) -> dict:
                 "notes": "",
             },
         },
-        "citations": [],
-        "validation": {"ok": True, "issues": []},
+        "citations": list(ai.get("citations", [])) if ai else [],
+        "validation": assist["validation"] if ai else {"ok": True, "issues": []},
         "validation_state": "validated",   # 사람이 서술을 고치면 needs_revalidation
         "edit_reason": None,
         "disclaimer": DISCLAIMER,
