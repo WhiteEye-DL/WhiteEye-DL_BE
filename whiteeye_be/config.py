@@ -24,6 +24,8 @@ class Settings:
     kafka: str = "localhost:9092"
     run_id: str = "whiteeye"
     scorer_in_app: bool = False
+    review_generator: str = "template"            # template · stored (유료 API 없음, D-F2)
+    review_store: Path = field(default_factory=lambda: Path("data/review_opinions"))
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -34,4 +36,6 @@ class Settings:
             kafka=os.environ.get("WHITEEYE_KAFKA", "localhost:9092"),
             run_id=os.environ.get("WHITEEYE_RUN_ID", "whiteeye"),
             scorer_in_app=os.environ.get("WHITEEYE_SCORER_IN_APP", "0") == "1",
+            review_generator=os.environ.get("WHITEEYE_REVIEW_GENERATOR", "template"),
+            review_store=Path(os.environ.get("WHITEEYE_REVIEW_STORE", "data/review_opinions")),
         )

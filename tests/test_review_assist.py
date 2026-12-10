@@ -1,0 +1,136 @@
+"""RAG 심사 의견 생성 · 검증 연결 (공통 연동 명세 §3 · §5, 계획 5단계)."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from whiteeye_be.api import create_app
+from whiteeye_be.bus import MemoryBus
+from whiteeye_be.config import Settings
+from whiteeye_be.review_assist import StoredGenerator, TemplateGenerator, assist, template_opinion
+
+from .conftest import K
+from .test_api import DAY, close_day, pump
+from .test_case_facts import _facts
+
+
+@pytest.fixture
+def facts():
+    return _facts()
+
+
+def test_template_opinion_passes_validator(facts):
+    r = assist(facts, TemplateGenerator())
+    assert r["status"] == "ready"
+    assert all(i["severity"] == "warning" for i in r["validation"]["issues"])  # 인용 없음 경고만
+    op = r["ai_assist"]
+    assert op["ai_recommendation"] == "recommend_investigation"   # AI는 제외를 권고하지 않는다
+    assert "opinion" not in op                                    # 담당자 결정 칸을 채우지 않는다
+    assert [c["id"] for c in op["criteria"]] == [c["id"] for c in facts["criteria"] if c["met"]]
+    assert op["generator"]["mode"] == "template"
+    assert r["as_of"] == facts["as_of"]
+
+
+def test_wrong_sentence_is_hidden_and_reported(facts, tmp_path):
+    op = template_opinion(facts)
+    t = facts["target"]
+    bad = {"text": f"거래 TX{t['tx_id']}의 금액은 {t['amount_paid'] * 2:,.2f} {t['payment_currency']}입니다.",
+           "refs": [f"tx:{t['tx_id']}.amount_paid", f"tx:{t['tx_id']}.payment_currency"]}
+    op["facts"].append(bad)
+    (tmp_path / f"{facts['case_id']}.json").write_text(json.dumps(op, ensure_ascii=False), encoding="utf-8")
+    r = assist(facts, StoredGenerator(tmp_path))
+    assert r["status"] == "blocked"
+    assert bad["text"] not in [s["text"] for s in r["ai_assist"]["facts"]]
+    hidden = [s for s in r["sentences"] if s["status"] == "blocked"]
+    assert [s["text"] for s in hidden] == [bad["text"]] and hidden[0]["codes"]
+    assert not r["validation"]["ok"]
+
+
+def test_all_facts_failing_falls_back_to_template(facts, tmp_path):
+    op = template_opinion(facts)
+    t = facts["target"]
+    op["facts"] = [{"text": f"거래 TX{t['tx_id']}의 금액은 1.00 {t['payment_currency']}입니다.",
+                    "refs": [f"tx:{t['tx_id']}.amount_paid"]}]
+    (tmp_path / f"{facts['case_id']}.json").write_text(json.dumps(op, ensure_ascii=False), encoding="utf-8")
+    r = assist(facts, StoredGenerator(tmp_path))
+    assert r["status"] == "blocked" and r["facts_replaced_by_template"]
+    assert r["ai_assist"]["facts"] == template_opinion(facts)["facts"]
+
+
+def test_ai_must_not_recommend_exclusion(facts, tmp_path):
+    op = template_opinion(facts)
+    op["ai_recommendation"] = "exclude"
+    (tmp_path / f"{facts['case_id']}.json").write_text(json.dumps(op, ensure_ascii=False), encoding="utf-8")
+    r = assist(facts, StoredGenerator(tmp_path))
+    assert r["status"] == "failed" and r["ai_assist"] is None
+
+
+def test_stored_missing_is_none(facts, tmp_path):
+    assert StoredGenerator(tmp_path).generate(facts, []) is None
+
+
+# ---- API ----
+@pytest.fixture
+def client(serve_dir, tmp_path):
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "reviews.sqlite")
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with TestClient(app) as c:
+        yield c
+
+
+def _first(c):
+    close_day(c)
+    return c.get(f"/api/days/{DAY}/queue").json()["items"][0]["tx_id"]
+
+
+def test_review_assist_api_roundtrip(client):
+    tx = _first(client)
+    assert client.get(f"/api/transactions/{tx}/review-assist").status_code == 404
+    res = client.post(f"/api/transactions/{tx}/review-assist")
+    assert res.status_code == 200
+    body = res.json()
+    assert set(body) >= {"status", "ai_assist", "validation", "generated_at", "as_of"}
+    assert body["as_of"] == client.get(f"/api/transactions/{tx}/case-facts").json()["as_of"]
+    assert client.get(f"/api/transactions/{tx}/review-assist").json() == body
+    # AI 권고는 담당자 의견으로 저장되지 않는다
+    assert client.get(f"/api/reviews/{tx}/history").json() == []
+
+
+def test_review_assist_for_unseen_is_404(client, served):
+    client.post("/api/replay/load", json={"day": DAY, "start": "01:00"})
+    pump(client)
+    late = served.txns[(served.txns["day"] == DAY) & (served.txns["timestamp"] > "2022-09-09 02:00")].iloc[0]
+    assert client.post(f"/api/transactions/{late['tx_id']}/review-assist").status_code == 404
+
+
+def test_stored_generator_without_file_is_503(serve_dir, tmp_path):
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite",
+                 review_generator="stored", review_store=tmp_path / "opinions")
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with TestClient(app) as c:
+        tx = _first(c)
+        assert c.post(f"/api/transactions/{tx}/review-assist").status_code == 503
+
+
+def test_report_uses_validated_assist(client):
+    tx = _first(client)
+    client.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "확인 필요"})
+    assisted = client.post(f"/api/transactions/{tx}/review-assist").json()
+    r = client.post("/api/reports", json={"tx_id": tx}).json()
+    assert r["validation"] == assisted["validation"]
+    narrative = r["sections"]["5_suspicion_basis"]["narrative"]
+    assert assisted["ai_assist"]["facts"][0]["text"] in narrative
+    assert r["sections"]["5_suspicion_basis"]["ai_recommendation"] == "recommend_investigation"
+    assert r["sections"]["5_suspicion_basis"]["reviewer_opinion"]["opinion"] == "investigate"
+
+
+def test_vendored_validator_matches_source_record():
+    """검증기 사본을 BE에서 고치지 않았는지: SOURCE.md 해시와 같아야 한다(바꾸려면 AI 저장소에서 고치고 다시 받기)."""
+    import hashlib
+    import re
+    from pathlib import Path
+    d = Path(__file__).resolve().parents[1] / "whiteeye_be" / "vendor" / "review_validator"
+    rows = dict(re.findall(r"\| `([\w.]+\.py)` \| `([0-9a-f]{64})` \|", (d / "SOURCE.md").read_text(encoding="utf-8")))
+    assert rows and set(rows) == {p.name for p in d.glob("*.py")}
+    for name, h in rows.items():
+        assert hashlib.sha256((d / name).read_bytes()).hexdigest() == h, name

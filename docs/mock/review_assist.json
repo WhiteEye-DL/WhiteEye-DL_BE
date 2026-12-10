@@ -1,0 +1,208 @@
+{
+  "generated_at": "2026-12-10T11:02:00",
+  "as_of": "2022-09-07T15:00:00",
+  "mode": "template",
+  "status": "ready",
+  "ai_assist": {
+    "case_id": "C-20220907-100",
+    "facts": [
+      {
+        "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+        "refs": [
+          "tx:100.timestamp",
+          "tx:100.sender",
+          "tx:100.receiver",
+          "tx:100.amount_paid",
+          "tx:100.payment_currency",
+          "tx:100.payment_format"
+        ]
+      },
+      {
+        "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+        "refs": [
+          "tx:100.amount_usd"
+        ]
+      },
+      {
+        "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+        "refs": [
+          "agg:sender_out_24h_count",
+          "agg:sender_in_24h_count"
+        ]
+      },
+      {
+        "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+        "refs": [
+          "agg:receiver_in_24h_count"
+        ]
+      }
+    ],
+    "inferences": [
+      {
+        "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+        "basis_refs": [
+          "crit:1.n_receivers",
+          "crit:2.recv_ratio",
+          "crit:3.chain_depth",
+          "crit:4.paid_to_median_ratio"
+        ]
+      }
+    ],
+    "criteria": [
+      {
+        "id": 1,
+        "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+        "refs": [
+          "crit:1.n_receivers"
+        ]
+      },
+      {
+        "id": 2,
+        "text": "② 입금 후 송금: 24시간 안에 받은 금액이 이번 송금액의 60.0%입니다.",
+        "refs": [
+          "crit:2.recv_ratio"
+        ]
+      },
+      {
+        "id": 3,
+        "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+        "refs": [
+          "crit:3.chain_depth"
+        ]
+      },
+      {
+        "id": 4,
+        "text": "④ 금액 급증: 이번 송금액이 이전 송금액 중앙값의 12.5배입니다.",
+        "refs": [
+          "crit:4.paid_to_median_ratio"
+        ]
+      }
+    ],
+    "citations": [],
+    "missing_info": [
+      "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음"
+    ],
+    "additional_checks": [
+      "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+      "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요."
+    ],
+    "ai_recommendation": "recommend_investigation",
+    "generator": {
+      "mode": "template",
+      "model": null,
+      "runtime": "WhiteEye BE",
+      "prompt_version": "template-v1",
+      "kb_version": null
+    }
+  },
+  "validation": {
+    "ok": true,
+    "issues": [
+      {
+        "code": "NO_CITATION",
+        "where": "citations",
+        "message": "인용 근거 없음",
+        "severity": "warning"
+      }
+    ]
+  },
+  "sentences": [
+    {
+      "where": "facts[0]",
+      "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "facts[1]",
+      "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "facts[2]",
+      "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "facts[3]",
+      "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "inferences[0]",
+      "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "criteria[0]",
+      "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "criteria[1]",
+      "text": "② 입금 후 송금: 24시간 안에 받은 금액이 이번 송금액의 60.0%입니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "criteria[2]",
+      "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "criteria[3]",
+      "text": "④ 금액 급증: 이번 송금액이 이전 송금액 중앙값의 12.5배입니다.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "additional_checks[0]",
+      "text": "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "additional_checks[1]",
+      "text": "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요.",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "where": "missing_info[0]",
+      "text": "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+      "status": "ok",
+      "codes": [],
+      "warnings": [],
+      "issues": []
+    }
+  ],
+  "facts_replaced_by_template": false
+}
