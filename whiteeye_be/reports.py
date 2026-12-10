@@ -1,0 +1,194 @@
+"""모의 의심거래 보고서 초안 — 저장 · 수정 · 버전 (공통 연동 명세 §4, SQLite).
+
+- 고칠 때마다 새 버전 행을 더한다. 이전 버전은 지우거나 덮어쓰지 않는다(`(report_id, version)` 기본 키).
+- 거래 사실 칸(일자 · 상대방 · 거래 내용 · 기준 · 점수)은 CaseFacts에서 가져오고 수정으로 바꾸지 않는다.
+  사람이 고칠 수 있는 칸은 의심 근거 서술(`narrative`)과 분석 참고 메모(`notes`)뿐이다.
+- 작성자 ≠ 검토자(업무규정 제82조 제2항). 1판 작성자는 템플릿 생성기이고 검토자는 비어 있다.
+- 실제 FIU 보고 양식이 아니다. 문구를 항상 넣는다.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, field_validator, model_validator
+
+TEMPLATE_AUTHOR = "WhiteEye 템플릿 생성기"
+DISCLAIMER = ("모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. "
+              "AI 권고와 담당자 결정은 구분해 적었습니다.")
+INSTITUTION = {"name": "모의 보고기관 (시연용)"}
+CRITERION_NAMES = {1: "분산 송금", 2: "입금 후 송금", 3: "연쇄 이동", 4: "금액 급증", 5: "여러 계좌에서 모임"}
+OPINION_NAMES = {"priority_report": "우선 보고 검토", "investigate": "추가 조사", "exclude": "제외"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS reports (
+  report_id TEXT NOT NULL, version INTEGER NOT NULL, tx_id TEXT NOT NULL,
+  body TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (report_id, version)
+);
+CREATE INDEX IF NOT EXISTS reports_tx ON reports(tx_id);
+"""
+
+
+class ReportCreate(BaseModel):
+    tx_id: str
+
+
+class ReportEdit(BaseModel):
+    author: str
+    reviewer: str | None = None
+    narrative: str | None = None
+    notes: str | None = None
+    status: Literal["revised", "reviewed"] = "revised"
+    base_version: int | None = None
+
+    @field_validator("author")
+    @classmethod
+    def author_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("작성자를 적어 주세요")
+        return v.strip()
+
+    @field_validator("reviewer")
+    @classmethod
+    def reviewer_strip(cls, v: str | None) -> str | None:
+        return v.strip() or None if v is not None else None
+
+    @model_validator(mode="after")
+    def separate_roles(self):
+        if self.reviewer is not None and self.reviewer == self.author:
+            raise ValueError("작성자와 검토자는 달라야 합니다(업무규정 제82조 제2항)")
+        if self.status == "reviewed" and self.reviewer is None:
+            raise ValueError("검토 완료에는 검토자가 필요합니다")
+        return self
+
+
+class Conflict(Exception):
+    """이미 있는 보고서이거나, 수정 기준 버전이 최신이 아님."""
+
+
+def _narrative(facts: dict, review: dict) -> str:
+    t = facts["target"]
+    met = [CRITERION_NAMES.get(c["id"], f"기준 {c['id']}") for c in facts["criteria"] if c["met"]]
+    basis = ", ".join(met) if met else "해당 심사 기준 없음"
+    return (f"{facts['tx_time']}에 {t['sender']} 계좌에서 {t['receiver']} 계좌로 "
+            f"{t['amount_paid']:,.2f} {t['payment_currency']}(약 {t['amount_usd']:,.2f} USD)를 "
+            f"{t['payment_format']} 방식으로 보냈습니다. 해당 심사 기준: {basis}. "
+            f"모델 위험 점수 {facts['score']:.4f}, 당일 순위 {facts['rank_in_day']}위. "
+            f"담당자 의견: {OPINION_NAMES[review['opinion']]} — {review['reason']}")
+
+
+def draft_from(facts: dict, review: dict, now: str) -> dict:
+    """CaseFacts와 담당자 최신 의견으로 1판을 만든다. LLM 없이 템플릿 문장만 쓴다."""
+    t = facts["target"]
+    return {
+        "report_id": f"R-{facts['case_id']}",
+        "case_id": facts["case_id"],
+        "tx_id": t["tx_id"],
+        "version": 1,
+        "previous_version": None,
+        "status": "draft",
+        "created_at": now,
+        "as_of": facts["as_of"],
+        "author": TEMPLATE_AUTHOR,
+        "reviewer": None,
+        "sections": {
+            "1_institution": INSTITUTION,
+            "2_date_place": {"tx_time": facts["tx_time"], "day": facts["tx_time"][:10],
+                             "channel": t["payment_format"]},
+            "3_counterparty": {"sender": t["sender"], "receiver": t["receiver"]},
+            "4_transaction": {k: t[k] for k in ("amount_paid", "payment_currency", "amount_received",
+                                                "receiving_currency", "amount_usd", "payment_format")},
+            "5_suspicion_basis": {
+                "criteria": [{"id": c["id"], "name": CRITERION_NAMES.get(c["id"]), "values": c["values"],
+                              "evidence_tx_ids": c["evidence_tx_ids"]}
+                             for c in facts["criteria"] if c["met"]],
+                "model_score": facts["score"],
+                "rank_in_day": facts["rank_in_day"],
+                "model_run_id": facts["model_run_id"],
+                "reviewer_opinion": {k: review[k] for k in ("opinion", "reason", "created_at")},
+                "narrative": _narrative(facts, review),
+            },
+            "6_analysis_notes": {
+                "related": [{"tx_id": r["tx"]["tx_id"], "hop": r["hop"], "relation": r["relation"],
+                             "after_target": r["after_target"]} for r in facts["related"]],
+                "unknowns": facts["unknowns"],
+                "notes": "",
+            },
+        },
+        "citations": [],
+        "validation": {"ok": True, "issues": []},
+        "disclaimer": DISCLAIMER,
+    }
+
+
+class ReportStore:
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as c:
+            c.executescript(SCHEMA)
+
+    def _conn(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.db_path, isolation_level=None)
+
+    def latest_for_tx(self, tx_id: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT body FROM reports WHERE tx_id=? ORDER BY version DESC LIMIT 1",
+                            (tx_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def create(self, body: dict) -> dict:
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                old = c.execute("SELECT report_id FROM reports WHERE tx_id=? LIMIT 1", (body["tx_id"],)).fetchone()
+                if old:
+                    raise Conflict(f"이 거래의 보고서가 이미 있습니다: {old[0]} — 수정은 PUT으로")
+                c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at) VALUES (?,?,?,?,?)",
+                          (body["report_id"], body["version"], body["tx_id"],
+                           json.dumps(body, ensure_ascii=False), body["created_at"]))
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+        return body
+
+    def versions(self, report_id: str) -> list[dict]:
+        with self._conn() as c:
+            return [json.loads(r[0]) for r in c.execute(
+                "SELECT body FROM reports WHERE report_id=? ORDER BY version", (report_id,))]
+
+    def edit(self, report_id: str, e: ReportEdit) -> dict | None:
+        """새 버전을 더한다. 보고서가 없으면 None. 기준 버전이 최신이 아니면 Conflict."""
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                row = c.execute("SELECT body FROM reports WHERE report_id=? ORDER BY version DESC LIMIT 1",
+                                (report_id,)).fetchone()
+                if row is None:
+                    c.execute("ROLLBACK")
+                    return None
+                prev = json.loads(row[0])
+                if e.base_version is not None and e.base_version != prev["version"]:
+                    raise Conflict(f"최신 버전은 {prev['version']}입니다. 다시 읽고 고쳐 주세요")
+                body = json.loads(row[0])
+                body.update(version=prev["version"] + 1, previous_version=prev["version"], status=e.status,
+                            author=e.author, reviewer=e.reviewer,
+                            created_at=datetime.now().isoformat(timespec="seconds"))
+                if e.narrative is not None:
+                    body["sections"]["5_suspicion_basis"]["narrative"] = e.narrative
+                if e.notes is not None:
+                    body["sections"]["6_analysis_notes"]["notes"] = e.notes
+                c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at) VALUES (?,?,?,?,?)",
+                          (report_id, body["version"], body["tx_id"],
+                           json.dumps(body, ensure_ascii=False), body["created_at"]))
+                c.execute("COMMIT")
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
+        return body

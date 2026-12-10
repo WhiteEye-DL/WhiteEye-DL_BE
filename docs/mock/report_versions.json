@@ -1,0 +1,290 @@
+[
+  {
+    "report_id": "R-C-20220907-100",
+    "case_id": "C-20220907-100",
+    "tx_id": "100",
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "created_at": "2026-12-10T10:15:00",
+    "as_of": "2022-09-07T15:00:00",
+    "author": "WhiteEye 템플릿 생성기",
+    "reviewer": null,
+    "sections": {
+      "1_institution": {
+        "name": "모의 보고기관 (시연용)"
+      },
+      "2_date_place": {
+        "tx_time": "2022-09-07T13:05:00",
+        "day": "2022-09-07",
+        "channel": "ACH"
+      },
+      "3_counterparty": {
+        "sender": "1:A",
+        "receiver": "2:B"
+      },
+      "4_transaction": {
+        "amount_paid": 1000.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 1000.0,
+        "receiving_currency": "US Dollar",
+        "amount_usd": 1000.0,
+        "payment_format": "ACH"
+      },
+      "5_suspicion_basis": {
+        "criteria": [
+          {
+            "id": 1,
+            "name": "분산 송금",
+            "values": {
+              "n_receivers": 3
+            },
+            "evidence_tx_ids": [
+              "60",
+              "61"
+            ]
+          },
+          {
+            "id": 2,
+            "name": "입금 후 송금",
+            "values": {
+              "recv_sum_24h": 600.0,
+              "amount_paid": 1000.0,
+              "recv_ratio": 0.6
+            },
+            "evidence_tx_ids": [
+              "70"
+            ]
+          },
+          {
+            "id": 3,
+            "name": "연쇄 이동",
+            "values": {
+              "chain_depth": 3
+            },
+            "evidence_tx_ids": [
+              "70",
+              "80",
+              "81"
+            ]
+          },
+          {
+            "id": 4,
+            "name": "금액 급증",
+            "values": {
+              "n_prior_sends": 5,
+              "prior_median_paid": 80.0,
+              "paid_to_median_ratio": 12.5
+            },
+            "evidence_tx_ids": []
+          }
+        ],
+        "model_score": 3.2,
+        "rank_in_day": 7,
+        "model_run_id": "m1",
+        "reviewer_opinion": {
+          "opinion": "priority_report",
+          "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+          "created_at": "2026-12-10T10:12:05"
+        },
+        "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄"
+      },
+      "6_analysis_notes": {
+        "related": [
+          {
+            "tx_id": "90",
+            "hop": 1,
+            "relation": "받은 계좌가 다시 보낸 돈",
+            "after_target": true
+          },
+          {
+            "tx_id": "70",
+            "hop": 1,
+            "relation": "보낸 계좌로 들어온 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "61",
+            "hop": 1,
+            "relation": "보낸 계좌가 보낸 다른 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "60",
+            "hop": 1,
+            "relation": "보낸 계좌가 보낸 다른 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "80",
+            "hop": 2,
+            "relation": "2단계 연결",
+            "after_target": false
+          },
+          {
+            "tx_id": "81",
+            "hop": 3,
+            "relation": "③ 연쇄 이동 근거 3단계 입금",
+            "after_target": false
+          }
+        ],
+        "unknowns": [
+          "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+          "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+          "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+        ],
+        "notes": ""
+      }
+    },
+    "citations": [],
+    "validation": {
+      "ok": true,
+      "issues": []
+    },
+    "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다."
+  },
+  {
+    "report_id": "R-C-20220907-100",
+    "case_id": "C-20220907-100",
+    "tx_id": "100",
+    "version": 2,
+    "previous_version": 1,
+    "status": "reviewed",
+    "created_at": "2026-12-10T10:40:21",
+    "as_of": "2022-09-07T15:00:00",
+    "author": "담당자A",
+    "reviewer": "책임자B",
+    "sections": {
+      "1_institution": {
+        "name": "모의 보고기관 (시연용)"
+      },
+      "2_date_place": {
+        "tx_time": "2022-09-07T13:05:00",
+        "day": "2022-09-07",
+        "channel": "ACH"
+      },
+      "3_counterparty": {
+        "sender": "1:A",
+        "receiver": "2:B"
+      },
+      "4_transaction": {
+        "amount_paid": 1000.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 1000.0,
+        "receiving_currency": "US Dollar",
+        "amount_usd": 1000.0,
+        "payment_format": "ACH"
+      },
+      "5_suspicion_basis": {
+        "criteria": [
+          {
+            "id": 1,
+            "name": "분산 송금",
+            "values": {
+              "n_receivers": 3
+            },
+            "evidence_tx_ids": [
+              "60",
+              "61"
+            ]
+          },
+          {
+            "id": 2,
+            "name": "입금 후 송금",
+            "values": {
+              "recv_sum_24h": 600.0,
+              "amount_paid": 1000.0,
+              "recv_ratio": 0.6
+            },
+            "evidence_tx_ids": [
+              "70"
+            ]
+          },
+          {
+            "id": 3,
+            "name": "연쇄 이동",
+            "values": {
+              "chain_depth": 3
+            },
+            "evidence_tx_ids": [
+              "70",
+              "80",
+              "81"
+            ]
+          },
+          {
+            "id": 4,
+            "name": "금액 급증",
+            "values": {
+              "n_prior_sends": 5,
+              "prior_median_paid": 80.0,
+              "paid_to_median_ratio": 12.5
+            },
+            "evidence_tx_ids": []
+          }
+        ],
+        "model_score": 3.2,
+        "rank_in_day": 7,
+        "model_run_id": "m1",
+        "reviewer_opinion": {
+          "opinion": "priority_report",
+          "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+          "created_at": "2026-12-10T10:12:05"
+        },
+        "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄"
+      },
+      "6_analysis_notes": {
+        "related": [
+          {
+            "tx_id": "90",
+            "hop": 1,
+            "relation": "받은 계좌가 다시 보낸 돈",
+            "after_target": true
+          },
+          {
+            "tx_id": "70",
+            "hop": 1,
+            "relation": "보낸 계좌로 들어온 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "61",
+            "hop": 1,
+            "relation": "보낸 계좌가 보낸 다른 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "60",
+            "hop": 1,
+            "relation": "보낸 계좌가 보낸 다른 돈",
+            "after_target": false
+          },
+          {
+            "tx_id": "80",
+            "hop": 2,
+            "relation": "2단계 연결",
+            "after_target": false
+          },
+          {
+            "tx_id": "81",
+            "hop": 3,
+            "relation": "③ 연쇄 이동 근거 3단계 입금",
+            "after_target": false
+          }
+        ],
+        "unknowns": [
+          "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+          "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+          "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+        ],
+        "notes": "계좌 개설일 · 거래 목적은 고객 확인 필요"
+      }
+    },
+    "citations": [],
+    "validation": {
+      "ok": true,
+      "issues": []
+    },
+    "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다."
+  }
+]

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteeye-dl.github.io/spec/schemas/report_draft.schema.json",
+  "title": "모의 의심거래 보고서 초안(버전 단위)",
+  "type": "object",
+  "required": [
+    "report_id",
+    "case_id",
+    "tx_id",
+    "version",
+    "status",
+    "created_at",
+    "as_of",
+    "author",
+    "reviewer",
+    "sections",
+    "citations",
+    "validation",
+    "disclaimer"
+  ],
+  "properties": {
+    "report_id": {
+      "type": "string"
+    },
+    "case_id": {
+      "type": "string"
+    },
+    "tx_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "revised",
+        "reviewed"
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "as_of": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "reviewer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sections": {
+      "type": "object",
+      "required": [
+        "1_institution",
+        "2_date_place",
+        "3_counterparty",
+        "4_transaction",
+        "5_suspicion_basis",
+        "6_analysis_notes"
+      ],
+      "properties": {
+        "5_suspicion_basis": {
+          "type": "object",
+          "required": [
+            "criteria",
+            "model_score",
+            "rank_in_day",
+            "reviewer_opinion",
+            "narrative"
+          ]
+        }
+      }
+    },
+    "citations": {
+      "type": "array"
+    },
+    "validation": {
+      "$ref": "validation_result.schema.json"
+    },
+    "disclaimer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "previous_version": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  }
+}
