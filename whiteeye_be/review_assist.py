@@ -55,7 +55,7 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
     if cid == 1:
         return (f"① 분산 송금: 24시간 안에 서로 다른 {v['n_receivers']}곳으로 보냈습니다.", ["crit:1.n_receivers"])
     if cid == 2:
-        return (f"② 입금 후 송금: 24시간 안에 받은 금액이 이번 송금액의 {v['recv_ratio'] * 100:.1f}%입니다.",
+        return (f"② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 {v['recv_ratio'] * 100:.1f}%입니다.",
                 ["crit:2.recv_ratio"])
     if cid == 3:
         return (f"③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 {v['chain_depth']}단계로 이어져 보내는 계좌로 들어옵니다.",
@@ -66,6 +66,9 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
         return (f"④ 큰 금액 송금: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
                 f"{v['paid_to_median_ratio']:.1f}배입니다.",
                 ["crit:4.n_prior_sends", "crit:4.paid_to_median_ratio"])
+    if cid == 5:
+        return (f"⑤ 여러 계좌에서 모임: 24시간 안에 서로 다른 {v['n_senders_to_receiver']}곳에서 받는 계좌로 보냈습니다.",
+                ["crit:5.n_senders_to_receiver"])
     return None
 
 

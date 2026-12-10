@@ -93,11 +93,13 @@ def test_case_facts_follow_common_schema():
 
 def test_criteria_values_and_evidence():
     by_id = {c["id"]: c for c in _facts()["criteria"]}
-    assert sorted(by_id) == [1, 2, 3, 4]
-    assert all(c["met"] is True for c in by_id.values())
+    assert sorted(by_id) == [1, 2, 3, 4, 5]
+    assert all(by_id[i]["met"] is True for i in (1, 2, 3, 4))
+    assert by_id[5]["met"] is False                       # 받는 계좌 2:B로 들어온 송금은 이번 것뿐
+    assert by_id[5]["values"] == {"n_senders_to_receiver": 1}
     assert by_id[1]["values"] == {"n_receivers": 3}
     assert by_id[1]["evidence_tx_ids"] == ["60", "61"]
-    assert by_id[2]["values"] == {"recv_sum_24h": 600.0, "amount_paid": 1000.0, "recv_ratio": 0.6}
+    assert by_id[2]["values"] == {"recv_usd_24h": 600.0, "amount_usd": 1000.0, "recv_ratio": 0.6}
     assert by_id[2]["evidence_tx_ids"] == ["70"]
     assert by_id[3]["values"] == {"chain_depth": 3}
     assert by_id[3]["evidence_tx_ids"] == ["70", "80", "81"]
@@ -150,13 +152,13 @@ def test_not_visible_or_not_scored():
 def test_unknowns_name_missing_history():
     facts = _facts(rows=[r for r in ROWS if r[0] not in {"50", "51", "52", "60", "61"}])
     by_id = {c["id"]: c for c in facts["criteria"]}
-    assert by_id[4]["met"] is False
+    assert by_id[4]["met"] is None                        # 이전 송금 3건 미만 → 판단 불가
     assert by_id[4]["values"] == {"n_prior_sends": 0, "prior_median_paid": None,
                                   "paid_to_median_ratio": None}
     text = " ".join(facts["unknowns"])
     assert "이전 송금" in text
     assert "2022-09-07T01:00:00" in text  # 데이터가 24시간 창 중간에 시작
-    assert "⑤" in text
+    assert "판단할 수 없음" in text
 
 
 def test_met_matches_serving_criteria_and_stays_visible(served):

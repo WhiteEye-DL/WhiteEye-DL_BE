@@ -1,4 +1,12 @@
-"""심사 기준 ①~④를 계좌별 거래 시각 색인으로 계산한다."""
+"""심사 기준 ①~⑤를 계좌별 거래 시각 색인으로 계산한다.
+
+경계 조건(이재혁 동의 2026-12-10, 공통 명세 D-D3):
+- 24시간 창은 [t − 24h, t가 든 분의 시작). 데이터 시각이 분 단위라 같은 분 거래는 앞뒤를 알 수 없어 뺀다.
+  ③ 연쇄 · ④ 이력도 같은 분 거래를 쓰지 않는다(미래 정보 차단).
+- ② 입금 후 송금은 USD 환산값(`amount_usd`)으로 비교한다. 칸이 없으면(단위 테스트용 원 입력) 원래 금액.
+- ④ 금액 급증은 이전 송금이 3건 미만이면 판단 불가(`met=None`) — 목록 표시(for_tx)에는 넣지 않는다.
+- ⑤ 여러 계좌에서 모임: 받는 계좌로 24시간 안에 서로 다른 3곳 이상이 송금(이번 보내는 계좌 포함).
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,6 +15,13 @@ import numpy as np
 import pandas as pd
 
 WINDOW = pd.Timedelta(hours=24)
+MINUTE = pd.Timedelta(minutes=1).value
+MIN_PRIOR_SENDS = 3   # ④ 비교에 필요한 이전 송금 수
+
+
+def cut_of(ts: int) -> int:
+    """t가 든 분의 시작. 창의 끝(이 시각 미만만 씀)."""
+    return ts - ts % MINUTE
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +51,8 @@ class CriteriaIndex:
         self._receiver = txns["receiver"].to_numpy()
         self._paid = txns["amount_paid"].to_numpy(dtype=float)
         self._received = txns["amount_received"].to_numpy(dtype=float)
+        usd = txns["amount_usd"] if "amount_usd" in txns else txns["amount_paid"]
+        self._usd = usd.to_numpy(dtype=float)
         self._by_id = {}
         for row, tx_id in enumerate(self._tx_ids):
             self._by_id.setdefault(tx_id, row)
@@ -63,37 +80,40 @@ class CriteriaIndex:
         return False
 
     def for_tx(self, tx_id: str) -> list[int]:
+        """해당하는 기준 번호(판단 불가는 빼고). explain의 met=True와 같다."""
         row = self._by_id[tx_id]
         ts = int(self._times[row])
-        start = ts - WINDOW.value
+        start, cut = ts - WINDOW.value, cut_of(ts)
         sender, receiver = self._sender[row], self._receiver[row]
-        paid = self._paid[row]
         outgoing = self._outgoing.get(sender, _EMPTY)
-        incoming = self._incoming.get(sender, _EMPTY)
 
         result = []
-        # ①·②는 현재와 같은 시각의 다른 거래까지 포함한다.
-        sent = outgoing.window(start, ts, include_end=True)
-        sent = sent[self._tx_ids[sent] != tx_id]
+        sent = outgoing.window(start, cut)
         if len(set(self._receiver[sent]) | {receiver}) >= 3:
             result.append(1)
 
-        received = incoming.window(start, ts, include_end=True)
         # 기존 합산 순서와 같게 원본 행 순으로 더한다.
-        received = np.sort(received[self._tx_ids[received] != tx_id])
-        if np.nansum(self._received[received]) >= 0.5 * paid:
+        received = np.sort(self._incoming.get(sender, _EMPTY).window(start, cut))
+        if np.nansum(self._usd[received]) >= 0.5 * self._usd[row]:
             result.append(2)
 
-        if self._has_chain(sender, ts, start, remaining=3):
+        if self._has_chain(sender, cut, start, remaining=3):
             result.append(3)
 
-        # ④는 기간 제한 없이 현재 거래보다 앞선 송금만 사용한다.
-        history = self._paid[outgoing.before(ts)]
+        # ④는 기간 제한 없이 같은 분 앞의 송금만 사용한다.
+        history = self._paid[outgoing.before(cut)]
         history = history[~np.isnan(history)]
-        if history.size and paid >= 5 * np.median(history):
+        if history.size >= MIN_PRIOR_SENDS and self._paid[row] >= 5 * np.median(history):
             result.append(4)
 
+        if self._n_senders(receiver, sender, start, cut)[0] >= 3:
+            result.append(5)
         return result
+
+    def _n_senders(self, receiver: str, sender: str, start: int, cut: int) -> tuple[int, np.ndarray]:
+        rows = self._incoming.get(receiver, _EMPTY).window(start, cut)
+        rows = rows[self._sender[rows] != receiver]
+        return len(set(self._sender[rows]) | {sender}), rows
 
     # ---- CaseFacts용 설명: for_tx와 같은 창 · 같은 판정에 값과 근거 거래를 붙인다 ----
 
@@ -105,9 +125,9 @@ class CriteriaIndex:
 
     def account_window(self, account: str, *, incoming: bool, start: int, end: int,
                        exclude_row: int | None = None) -> np.ndarray:
-        """[start, end] 안에서 그 계좌가 받거나 보낸 행 (①·②와 같은 창)."""
+        """[start, end가 든 분의 시작) 안에서 그 계좌가 받거나 보낸 행 (①·②와 같은 창)."""
         timelines = self._incoming if incoming else self._outgoing
-        rows = timelines.get(account, _EMPTY).window(start, end, include_end=True)
+        rows = timelines.get(account, _EMPTY).window(start, cut_of(end))
         return rows if exclude_row is None else rows[rows != exclude_row]
 
     def _chain_path(self, account: str, before: int, start: int, remaining: int) -> list[int] | None:
@@ -125,43 +145,48 @@ class CriteriaIndex:
         return None
 
     def explain(self, tx_id: str) -> list[dict]:
-        """기준 ①~④ 각각의 met · values · 근거 행. met 판정은 for_tx와 같다."""
+        """기준 ①~⑤ 각각의 met(True · False · None=판단 불가) · values · 근거 행. met=True는 for_tx와 같다."""
         row = self._by_id[tx_id]
         ts = int(self._times[row])
-        start = ts - WINDOW.value
+        start, cut = ts - WINDOW.value, cut_of(ts)
         sender, receiver = self._sender[row], self._receiver[row]
-        paid = float(self._paid[row])
+        paid, usd = float(self._paid[row]), float(self._usd[row])
 
         sent = self.account_window(sender, incoming=False, start=start, end=ts, exclude_row=row)
         n_receivers = len(set(self._receiver[sent]) | {receiver})
 
         received = np.sort(self.account_window(sender, incoming=True, start=start, end=ts,
                                                exclude_row=row))
-        recv_sum = float(np.nansum(self._received[received]))
+        recv_usd = float(np.nansum(self._usd[received]))
 
         chain: list[int] = []
         for depth in (3, 2, 1):
-            chain = self._chain_path(sender, ts, start, depth) or []
+            chain = self._chain_path(sender, cut, start, depth) or []
             if chain:
                 break
 
-        history = self._paid[self._outgoing.get(sender, _EMPTY).before(ts)]
+        history = self._paid[self._outgoing.get(sender, _EMPTY).before(cut)]
         history = history[~np.isnan(history)]
         median = float(np.median(history)) if history.size else None
+        surge = None if history.size < MIN_PRIOR_SENDS else bool(paid >= 5 * median)
+
+        n_senders, fan_in = self._n_senders(receiver, sender, start, cut)
 
         return [
             {"id": 1, "met": n_receivers >= 3, "values": {"n_receivers": n_receivers},
              "evidence_rows": self._by_time(sent)},
-            {"id": 2, "met": bool(recv_sum >= 0.5 * paid),
-             "values": {"recv_sum_24h": recv_sum, "amount_paid": paid,
-                        "recv_ratio": None if paid == 0 else recv_sum / paid},
+            {"id": 2, "met": bool(recv_usd >= 0.5 * usd),
+             "values": {"recv_usd_24h": recv_usd, "amount_usd": usd,
+                        "recv_ratio": None if usd == 0 else recv_usd / usd},
              "evidence_rows": self._by_time(received)},
             {"id": 3, "met": len(chain) == 3, "values": {"chain_depth": len(chain)},
              "evidence_rows": chain if len(chain) == 3 else []},
-            {"id": 4, "met": median is not None and paid >= 5 * median,
+            {"id": 4, "met": surge,
              "values": {"n_prior_sends": int(history.size), "prior_median_paid": median,
                         "paid_to_median_ratio": None if not median else paid / median},
              "evidence_rows": []},
+            {"id": 5, "met": n_senders >= 3, "values": {"n_senders_to_receiver": n_senders},
+             "evidence_rows": self._by_time(fan_in)},
         ]
 
     def _by_time(self, rows: np.ndarray) -> list[int]:
