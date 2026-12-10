@@ -20,6 +20,21 @@ def _validate_ids(frame: pd.DataFrame, name: str) -> None:
     frame["tx_id"] = ids
 
 
+DATA_START = pd.Timestamp("2022-09-01")  # 공통 데이터 day 0 (DATA_SPEC)
+
+
+def _train_period(card: dict) -> str | None:
+    """원본 카드에 train_period가 없으면 split_days["train"](day 번호, 양 끝 포함)을 날짜로 바꾼다.
+    split_days 자체는 서비스 파일에 넣지 않는다."""
+    if card.get("train_period"):
+        return card["train_period"]
+    train = (card.get("split_days") or {}).get("train")
+    if not train or len(train) != 2:
+        return None
+    a, b = (DATA_START + pd.Timedelta(days=int(d)) for d in train)
+    return f"{a:%Y-%m-%d}~{b:%Y-%m-%d}"
+
+
 def prepare_model_sample(source: Path, out: Path) -> None:
     raw = pd.read_parquet(source / "transactions.parquet")
     raw["timestamp"] = pd.to_datetime(raw["event_time"], errors="raise")
@@ -62,7 +77,7 @@ def prepare_model_sample(source: Path, out: Path) -> None:
     model_card = {
         "model_run_id": model_id,
         "model": card.get("model") or card["model_name"],
-        "train_period": card.get("train_period"),
+        "train_period": _train_period(card),
         "data_version": card["data_version"],
         "val_metrics": metrics.get("headline", metrics),
         "created_at": card.get("created_at"),
@@ -70,6 +85,8 @@ def prepare_model_sample(source: Path, out: Path) -> None:
     }
     if "seed" in card:
         model_card["seed"] = card["seed"]
+    if card.get("note"):
+        model_card["note"] = card["note"]  # 예: "무튜닝 기준 모델 — 최종 모델 아님"
 
     if out.exists():
         raise FileExistsError(f"새 입력 폴더를 지정해 주세요: {out}")
