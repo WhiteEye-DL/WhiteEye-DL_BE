@@ -115,6 +115,19 @@ def test_author_cannot_review_own_version(client):
     assert [v["version"] for v in client.get(f"/api/reports/{rid}/versions").json()] == [1]
 
 
+def test_reviewer_must_not_have_written_any_version(client):
+    """바로 앞 버전 작성자만 보면, v2를 고친 사람이 v3에서 다른 이름 작성자와 함께 검토자가 될 수 있다."""
+    tx = _reviewed_tx(client)
+    rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
+    assert client.put(f"/api/reports/{rid}", json={"author": "담당자A", "narrative": "고침"}).status_code == 200
+    res = client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "담당자A", "status": "reviewed"})
+    assert res.status_code == 422
+    assert "제82조" in res.json()["detail"]
+    assert client.put(f"/api/reports/{rid}", json={
+        "author": "담당자C", "reviewer": "책임자B", "status": "reviewed"}).status_code == 200
+    assert [v["version"] for v in client.get(f"/api/reports/{rid}/versions").json()] == [1, 2, 3]
+
+
 def test_stale_base_version_is_409(client):
     tx = _reviewed_tx(client)
     rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]

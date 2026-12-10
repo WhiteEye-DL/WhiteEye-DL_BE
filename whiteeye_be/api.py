@@ -25,7 +25,7 @@ from .metrics import ComplianceCollector, Metrics
 from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
-from .reports import Conflict, ReportCreate, ReportEdit, ReportStore, draft_from
+from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
@@ -327,6 +327,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             out = app.state.reports.edit(report_id, body)
         except Conflict as err:
             raise HTTPException(409, str(err))
+        except RoleClash as err:
+            raise HTTPException(422, str(err))
         if out is None:
             raise HTTPException(404, "보고서를 찾을 수 없습니다")
         return out

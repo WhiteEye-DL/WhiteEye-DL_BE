@@ -3,7 +3,8 @@
 - 고칠 때마다 새 버전 행을 더한다. 이전 버전은 지우거나 덮어쓰지 않는다(`(report_id, version)` 기본 키).
 - 거래 사실 칸(일자 · 상대방 · 거래 내용 · 기준 · 점수)은 CaseFacts에서 가져오고 수정으로 바꾸지 않는다.
   사람이 고칠 수 있는 칸은 의심 근거 서술(`narrative`)과 분석 참고 메모(`notes`)뿐이다.
-- 작성자 ≠ 검토자(업무규정 제82조 제2항). 1판 작성자는 템플릿 생성기이고 검토자는 비어 있다.
+- 작성자 ≠ 검토자(업무규정 제82조 제2항). 검토자는 이 보고서의 어느 버전도 쓰지 않은 사람이어야 한다
+  (바로 앞 버전만 보면 v2를 쓴 사람이 v3에서 검토자가 될 수 있다). 1판 작성자는 템플릿 생성기다.
 - 실제 FIU 보고 양식이 아니다. 문구를 항상 넣는다.
 """
 from __future__ import annotations
@@ -68,6 +69,10 @@ class ReportEdit(BaseModel):
 
 class Conflict(Exception):
     """이미 있는 보고서이거나, 수정 기준 버전이 최신이 아님."""
+
+
+class RoleClash(Exception):
+    """검토자가 이 보고서의 어느 버전을 쓴 사람과 같음(업무규정 제82조 제2항)."""
 
 
 def _narrative(facts: dict, review: dict) -> str:
@@ -173,6 +178,10 @@ class ReportStore:
                     c.execute("ROLLBACK")
                     return None
                 prev = json.loads(row[0])
+                authors = {json.loads(b)["author"] for (b,) in c.execute(
+                    "SELECT body FROM reports WHERE report_id=?", (report_id,))} | {e.author}
+                if e.reviewer is not None and e.reviewer in authors:
+                    raise RoleClash("검토자는 이 보고서의 어느 버전도 쓰지 않은 사람이어야 합니다(업무규정 제82조 제2항)")
                 if e.base_version is not None and e.base_version != prev["version"]:
                     raise Conflict(f"최신 버전은 {prev['version']}입니다. 다시 읽고 고쳐 주세요")
                 body = json.loads(row[0])

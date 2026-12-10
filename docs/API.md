@@ -87,7 +87,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
 | `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 이미 보고서 있음 409, 안 보이는 거래 404 |
-| `PUT /api/reports/{report_id}` | `{"author","reviewer"?,"narrative"?,"notes"?,"status"?,"base_version"?}` | 새 버전 | 작성자 = 검토자 · 검토자 없는 `reviewed` · 작성자 공백 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
+| `PUT /api/reports/{report_id}` | `{"author","reviewer"?,"narrative"?,"notes"?,"status"?,"base_version"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
 | `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
 | `GET /api/transactions/{tx_id}/report` | — | 그 거래 보고서의 최신 버전 | 없으면 404 |
 | `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
@@ -132,7 +132,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - 1판은 CaseFacts(그 시각 `visible_until` 기준)와 그 거래의 **가장 최근 담당자 의견**으로 서버가 만듭니다. 서술은 템플릿 문장이고 LLM을 쓰지 않습니다(`author: "WhiteEye 템플릿 생성기"`, `validation: {ok: true, issues: []}`, `citations: []`). RAG 심사 의견이 연결되면 검증 통과 문장 · 인용이 여기에 들어갑니다.
 - `sections`: 시행령 제7조 제1항 순서 — `1_institution` 보고기관 · `2_date_place` 거래 일자 · `3_counterparty` 상대방 · `4_transaction` 거래 내용 · `5_suspicion_basis` 의심 근거(해당 기준과 계산값 · 모델 점수 · 순위 · 담당자 의견 · `narrative`) · `6_analysis_notes` 분석 참고(관련 거래 · `unknowns` · `notes`).
 - 수정(`PUT`)은 **새 버전을 더합니다.** 이전 버전은 지우거나 덮어쓰지 않습니다. 사람이 고칠 수 있는 칸은 `narrative`와 `notes`뿐이고, 거래 사실 · 기준 · 점수 칸은 바뀌지 않습니다. 안 보낸 칸은 이전 버전 값을 이어받습니다.
-- `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 둘은 달라야 합니다(업무규정 제82조 제2항). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
+- `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이어야 합니다(업무규정 제82조 제2항, 아니면 422). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
 - 동시에 고칠 때는 읽은 버전을 `base_version`으로 보내면, 그사이 다른 버전이 생겼을 때 409로 막습니다.
 - 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
 
