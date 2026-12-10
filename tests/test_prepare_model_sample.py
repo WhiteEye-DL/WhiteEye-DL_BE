@@ -38,7 +38,8 @@ def legacy_sample(tmp_path):
     scores.to_parquet(source / "scores.parquet", index=False)
     rules.to_parquet(source / "rule_hits.parquet", index=False)
     card = {"model_run_id": MODEL, "model_name": "lgbm", "data_version": "test", "code_commit": "abc1234",
-            "val_metrics": {"headline": {"AP": 0.3}}, "split_days": {"val": [6, 7]}}
+            "val_metrics": {"headline": {"AP": 0.3}}, "split_days": {"train": [0, 5], "val": [6, 7]},
+            "note": "무튜닝 기준 모델 — 최종 모델 아님"}
     (source / "model_card.json").write_text(json.dumps(card), encoding="utf-8")
     return source
 
@@ -58,6 +59,9 @@ def test_sample_preserves_model_ranks_and_amounts_in_serving(legacy_sample, tmp_
     assert card["commit"] == "abc1234"
     assert card["val_metrics"] == {"AP": 0.3}
     assert "split_days" not in card
+    # 예비 모델이라는 정보는 남긴다 (#20 리뷰): 학습 구간 날짜 · 원본 note
+    assert card["train_period"] == "2022-09-01~2022-09-06"
+    assert card["note"] == "무튜닝 기준 모델 — 최종 모델 아님"
     served = tmp_path / "serve"
     build(raw, scores, rules, Settings(k=1), served, [card])
     result = C.load_serving(served)
