@@ -61,8 +61,11 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
         return (f"③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 {v['chain_depth']}단계로 이어져 보내는 계좌로 들어옵니다.",
                 ["crit:3.chain_depth"])
     if cid == 4:
-        return (f"④ 금액 급증: 이번 송금액이 이전 송금액 중앙값의 {v['paid_to_median_ratio']:.1f}배입니다.",
-                ["crit:4.paid_to_median_ratio"])
+        # 검증기(AI main 2dfc77b)는 '급증'이 든 문장에 crit:4.multiple · 평균류 agg만 기준선 근거로 받는다.
+        # BE 값 이름(paid_to_median_ratio)은 아직 못 알아봐서, 이름이 맞춰질 때까지 '급증' 없이 쓴다.
+        return (f"④ 큰 금액 송금: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
+                f"{v['paid_to_median_ratio']:.1f}배입니다.",
+                ["crit:4.n_prior_sends", "crit:4.paid_to_median_ratio"])
     return None
 
 

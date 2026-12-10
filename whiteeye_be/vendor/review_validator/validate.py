@@ -20,6 +20,9 @@ LLM 이 쓴 문장을 담당자에게 보여 주기 전에 프로그램으로 �
 8. 판단 근거 · 역할: 판단 · 권고 문장에 근거(refs · 인용)가 있는가, AI 권고를 담당자 결정처럼 쓰지 않았는가,
    정보가 부족한데 확신 있는 권고를 하지 않았는가
 9. 표현: 범죄 · 자금세탁을 단정하는 표현, 정답 라벨 · 패턴 정보 노출
+10. 근거 지지(12/9): 문장에 쓴 결제 방식 · 통화 · 은행 · 계좌 · 시각이 그 거래 값인가(ATTR_MISMATCH 등),
+   '여러 차례 · 반복 · 급증 · 평소보다' 주장에 맞는 refs 가 있는가(WEAK_SUPPORT),
+   인용문 조동사 · 금액 · 기간과 purpose 해석이 맞는가(CITATION_MISREAD, 규칙으로 일부만)
 
 출력 형식(LLM 에게 요구하는 JSON) — 옛 형식(`opinion`)과 spec INTERFACE §3 형식(`ai_recommendation`) 모두 받는다.
 {
@@ -39,6 +42,7 @@ import difflib
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from .kb_laws import CHUNK_ID_RE, LawChunk, match_quote, norm_quote, quote_in_chunk  # noqa: F401  (quote_in_chunk 재수출)
@@ -70,7 +74,39 @@ COUNT_AFTER = re.compile(r"^\s*(곳|건|개|회|명|번|단계|계좌|배)")
 # 차이 · 증감 표현("3,950달러 많습니다")도 계산값
 COMPARE_AFTER = re.compile(r"^\s*(달러|USD|원|유로|%|퍼센트)?\s*(더\s*)?(많|적|크|작|늘|줄|높|낮|차이)")
 AGG_WORDS = re.compile(r"합계|합산|합쳐|총액|총\s|모두|전체|누적|평균|중앙값|비율|비중|배수|차액")
-FUTURE_WORDS = re.compile(r"다음\s?날|익일|이튿날|다음\s?주|며칠\s?(뒤|후)|이후\s?며칠")
+FUTURE_WORDS = re.compile(r"다음\s?날|익일|이튿날|다음\s?주|며칠\s?(뒤|후)|이후\s?며칠|하루\s?(뒤|후)|기준\s?시각\s?(이후|뒤|후)")
+# "대상 거래 4시간 뒤" — 대상 거래 시각 + 기간이 기준 시각을 넘는가
+REL_AFTER_TARGET = re.compile(r"대상\s?거래\s?(?:(\d+)\s?일\s?)?(?:(\d+)\s?시간\s?)?(?:(\d+)\s?분\s?)?(?:뒤|후)")
+
+# ---- 근거 지지(12/9 EV 세트): 속성 · 주장 강도 · 인용 해석 — 규칙으로 잡을 수 있는 것만
+# 결제 방식(BE payment_format 값 → 문장 속 표기)
+FORMAT_WORDS = {"ACH": r"(?<![A-Za-z])ACH(?![A-Za-z])", "Wire": r"(?<![A-Za-z])[Ww]ire(?![A-Za-z])|전신\s?송금|전신환|와이어",
+                "Cheque": r"(?<![A-Za-z])Cheque(?![A-Za-z])|수표", "Credit Card": r"Credit\s?Card|신용\s?카드",
+                "Cash": r"(?<![A-Za-z])Cash(?![A-Za-z])|현금\s?(?:거래|입금|출금|으로|결제)",
+                "Bitcoin": r"(?<![A-Za-z])Bitcoin(?![A-Za-z])|비트코인", "Reinvestment": r"Reinvestment|재투자"}
+# 금액 뒤 통화 낱말 → 가능한 BE 통화 값('원' 은 데이터 통화에 없어 대조하지 않음)
+CURRENCY_WORDS = {"달러": ("US Dollar", "Canadian Dollar", "Australian Dollar"), "USD": ("US Dollar",), "usd": ("US Dollar",),
+                  "$": ("US Dollar",), "유로": ("Euro",), "EUR": ("Euro",), "위안": ("Yuan",), "엔": ("Yen",),
+                  "파운드": ("UK Pound",), "루피": ("Rupee",), "프랑": ("Swiss Franc",), "헤알": ("Brazil Real",),
+                  "루블": ("Ruble",), "비트코인": ("Bitcoin",), "BTC": ("Bitcoin",)}
+# "904번 은행" — 계좌 ID 앞부분(은행 번호)
+BANK_RE = re.compile(r"(?<![\d:])(\d{2,4})\s*번\s*은행")
+# 여러 건을 주장하는 표현 → refs 에 거래 2건 이상이나 2 이상인 건수 값이 있어야 함
+MULTI_RE = re.compile(r"여러\s?(?:차례|번|곳|계좌|건|단계|명)|수\s?차례|반복|다수의?|잇따라|연달아|거듭")
+COUNT_KEY = re.compile(r"(?:^n_|count|depth)")
+# 평소(기준선) 대비 비교 · 급증 주장 → 기준선 refs(crit:4.multiple · agg 평균류)가 있어야 하고, 급증은 기준 ④ 해당이어야 함
+BASELINE_RE = re.compile(r"평소|평균보다|이전보다\s?(?:큰|많)|과거보다|예전보다")
+STRONG_SURGE_RE = re.compile(r"급증|급격|폭증|훨씬\s?(?:큰|많)|크게\s?(?:늘|증가|커)")
+BASELINE_AGG = re.compile(r"avg|mean|median|baseline|평균")
+NEGATED_CLAIM = re.compile(r"판단할\s?수\s?없|판단\s?불가|알\s?수\s?없|확인할\s?수\s?없|여부")
+# 인용 해석: 인용문 조동사(의무 · 허용 · 금지) ↔ purpose 표현
+QUOTE_MODAL = {"의무": re.compile(r"야\s?한다"), "허용": re.compile(r"수\s?있다"),
+               "금지": re.compile(r"서는\s?아니\s?된다|금지")}
+PURPOSE_MODAL = {"의무": re.compile(r"야\s?(?:한다|함|합니다|하는)|의무|반드시"),
+                 "허용": re.compile(r"수\s?있(?:음|다|습니다)|재량|선택|권한"),
+                 "금지": re.compile(r"금지|서는\s?안\s?(?:됨|된다|됩니다)|아니\s?됨|말아야")}
+LAW_AMOUNT_RE = re.compile(r"\d[\d,]*(?:억|천만|백만|만|천)?원|\d+(?:영업일|일|개월|년|시간)")
+BOUND_WORDS = re.compile(r"이하|이상|초과|미만|이내")
 JUDGMENT = re.compile(r"의심(된|되|스럽|됨|할\s?만)|가능성이|(으로|로)\s?(보입|보인|보여|판단)|판단(됩|된|합|한다)|"
                       r"권고(합|한다|함|드립)|필요(합니다|하다|함)|보고\s?대상|우선\s?검토|추정(됩|된|합)|위험(이|도가)\s?높")
 STRONG_JUDGMENT = re.compile(r"의심(된|되|스럽|됨)|가능성이\s?(높|크)|(으로|로)\s?판단|보고\s?대상|위험(이|도가)\s?높")
@@ -230,11 +266,15 @@ def _account_spans(text: str, accounts: set[str]) -> list[tuple[int, int, str, s
     out = []
     for a in sorted(accounts, key=len, reverse=True):
         for m in re.finditer(rf"(?<![A-Za-z0-9_:\-]){re.escape(a)}(?![A-Za-z0-9_:\-])"
-                             r"(\s*(?:계좌)?\s*(에서|으로부터|로부터|으로|로|에게))?", text):
+                             r"(\s*(?:계좌)?\s*(에서|으로부터|로부터|으로|로|에게|"
+                             r"(?:가|이)\s*(?:보낸|보냈|송금한|송금했|받은|받았)))?", text):
             if any(s <= m.start() < e for s, e, _a, _r in out):
                 continue
             j = m.group(2)
-            role = None if not j else ("from" if j in ("에서", "으로부터", "로부터") else "to")
+            if j and j[0] in "가이":        # "X 계좌가 보낸 · 받은"
+                role = "to" if "받" in j else "from"
+            else:
+                role = None if not j else ("from" if j in ("에서", "으로부터", "로부터") else "to")
             out.append((m.start(), m.start() + len(a), a, role))
     return out
 
@@ -317,19 +357,31 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
             res.add("FUTURE_REFERENCE", where, f"거래 {tid}({txs[tid].ts}) 는 기준 시각 {cutoff} 이후"
                     + ("" if facts.as_of else " (as_of 없음 → 대상 거래 시각 기준)"),
                     expected=f"<= {cutoff}", found=txs[tid].ts)
-        elif kind == "criterion" and (facts.is_after_target(tid) or txs[tid].ts > facts.tx_time):
+        elif kind in ("criterion", "inference") and (facts.is_after_target(tid) or txs[tid].ts > facts.tx_time):
+            # 사실 문장에는 허용(OK06), 판단 근거(기준 · 추론 문장)로는 쓸 수 없음
             res.add("AFTER_TARGET_AS_EVIDENCE", where, f"거래 {tid}({txs[tid].ts}) 는 대상 거래({facts.tx_time}) 이후라 "
-                    "심사 기준 근거로 쓸 수 없음", expected=f"< {facts.tx_time}", found=txs[tid].ts)
+                    + ("심사 기준" if kind == "criterion" else "추론") + " 근거로 쓸 수 없음",
+                    expected=f"< {facts.tx_time}", found=txs[tid].ts)
     if kind != "check":
         m = FUTURE_WORDS.search(text)
         if m:
             res.add("FUTURE_REFERENCE", where, f"'{m.group(0)}' — 기준 시각 {cutoff} 이후 일은 이 사례 자료에 없음",
                     expected=f"<= {cutoff}", found=m.group(0))
+        for m in REL_AFTER_TARGET.finditer(text):
+            d_, h_, mi_ = (int(g) if g else 0 for g in m.groups())
+            if not (d_ or h_ or mi_):
+                continue
+            t_ = (datetime.strptime(facts.tx_time, "%Y-%m-%d %H:%M") + timedelta(days=d_, hours=h_, minutes=mi_)
+                  ).strftime("%Y-%m-%d %H:%M")
+            if t_ > cutoff:
+                res.add("FUTURE_REFERENCE", where, f"'{m.group(0)}' = {t_} — 기준 시각 {cutoff} 이후",
+                        expected=f"<= {cutoff}", found=m.group(0))
 
     # 계좌 관계 (거래 ID · 계좌 위치는 원문 기준, 길이 유지 마스킹)
     acc_spans = _account_spans(text, _accounts(facts))
+    bank_spans = [(m.start(), m.end(), m.group(1)) for m in BANK_RE.finditer(text)]   # 은행 번호는 숫자 대조에서 뺌
     body = _mask(text, [(s, e) for s, e, *_ in mentions] + [(s, e) for s, e, *_ in acc_spans]
-                 + [m.span() for m in ARTICLE_REF.finditer(text)])
+                 + [m.span() for m in ARTICLE_REF.finditer(text)] + [(s, e) for s, e, _b in bank_spans])
     body, dts = _strip_datetimes(body)
     clauses = _clauses(body)
     tx_in_text = [tid for *_x, tid in mentions if tid in txs]
@@ -338,16 +390,37 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         subj = in_clause[0] if len(in_clause) == 1 else (
             next(iter(ref_tx)) if not tx_in_text and len(ref_tx) == 1 and next(iter(ref_tx)) in txs else None)
         if subj is None:
+            for s, _e, b in bank_spans:      # 주어 거래가 없으면 사례 어느 계좌의 은행이면 통과
+                if cs <= s < ce and b not in {a.split(":", 1)[0] for a in _accounts(facts)}:
+                    res.add("ATTR_MISMATCH", where, f"은행 {b} 은(는) 이 사례 어느 계좌의 은행도 아님", found=f"{b}번 은행")
             continue
         tx = txs[subj]
         for s, _e, acc, role in acc_spans:
-            if not (cs <= s < ce) or role is None:
+            if not (cs <= s < ce):
+                continue
+            if role is None:
+                # "TX1의 수취 계좌는 Y" 처럼 조사가 없어도, 그 거래의 계좌가 아니면 다른 거래 계좌를 쓴 것
+                if acc not in (tx.sender, tx.receiver):
+                    res.add("RELATION_MISMATCH", where, f"{acc} 는 {subj} 의 계좌({tx.sender} → {tx.receiver})가 아님",
+                            expected=f"{tx.sender} → {tx.receiver}", found=acc)
                 continue
             want = tx.sender if role == "from" else tx.receiver
             if acc != want:
                 res.add("RELATION_MISMATCH", where,
                         f"{subj} 의 {'보내는' if role == 'from' else '받는'} 계좌는 {want} 인데 {acc} 로 씀",
                         expected=f"{tx.sender} → {tx.receiver}", found=f"{acc} ({'보낸 쪽' if role == 'from' else '받은 쪽'})")
+        # 속성: 은행 번호 · 결제 방식
+        banks = {tx.sender.split(":", 1)[0], tx.receiver.split(":", 1)[0]}
+        for s, _e, b in bank_spans:
+            if cs <= s < ce and b not in banks:
+                res.add("ATTR_MISMATCH", where, f"{subj} 의 은행은 {sorted(banks)} 인데 {b} 로 씀",
+                        expected=sorted(banks), found=f"{b}번 은행")
+        clause_raw = text[cs:ce]
+        for fmt, pat in FORMAT_WORDS.items():
+            fm = re.search(pat, clause_raw)
+            if fm and fmt != tx.payment_format:
+                res.add("ATTR_MISMATCH", where, f"{subj} 의 결제 방식은 {tx.payment_format} 인데 '{fm.group(0)}' 로 씀",
+                        expected=tx.payment_format, found=fm.group(0))
 
     # 날짜 · 시각
     ref_times = [norm_ts(str(v)) for r, v in vals.items() if r.endswith(".timestamp")]
@@ -360,10 +433,17 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         if (f"{d} {hm}" if hm else d) > (cutoff if hm else cutoff[:10]):
             res.add("FUTURE_REFERENCE", where, f"날짜·시각 {d} {hm or ''} 은(는) 기준 시각 {cutoff} 이후",
                     expected=f"<= {cutoff}", found=f"{d} {hm or ''}".strip())
+    # refs 에 시각이 없으면 문장에 나온 거래의 시각과 대조(다른 거래 시각을 쓴 경우). 추가 확인 문장은 제외
+    check_times = ref_times or ([txs[t].ts for t in dict.fromkeys(tx_in_text)] if kind != "check" else [])
+    case_hm = {t.ts[11:16] for t in txs.values()}
     for hm in times_only:
-        if ref_times and not any(t[11:16] == hm for t in ref_times):
-            res.add("DATETIME_MISMATCH", where, f"시각 {hm} 이(가) 연결된 거래 시각과 다름",
-                    expected=[t[11:16] for t in ref_times], found=hm)
+        if check_times and not any(t[11:16] == hm for t in check_times):
+            res.add("DATETIME_MISMATCH", where, f"시각 {hm} 이(가) " + ("연결된" if ref_times else "문장에 나온")
+                    + " 거래 시각과 다름", expected=[t[11:16] for t in check_times], found=hm)
+        # 날짜 없는 시각: 사례 거래 시각이 아니고, 대상 거래 날짜로 보면 기준 시각 이후
+        if kind != "check" and hm not in case_hm and f"{facts.tx_time[:10]} {hm}" > cutoff:
+            res.add("FUTURE_REFERENCE", where, f"시각 {hm}(대상 거래 날짜 기준) 은(는) 기준 시각 {cutoff} 이후",
+                    expected=f"<= {cutoff}", found=hm)
     body = body_t
 
     # 숫자 — 집계 이름에 적힌 기간(agg:..._24h → 24)은 그 집계를 인용한 문장에서 허용
@@ -407,6 +487,19 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
                 pair_flag = True
                 res.add("TX_AMOUNT_MISMATCH", where, f"'{raw}' 는 {', '.join(cands)} 의 금액이 아님",
                         expected={t: [_fmt(v) for v in dict.fromkeys(vs)] for t, vs in exp.items()}, found=raw)
+
+        # 통화: 금액이 거래 금액 열과 같으면 뒤의 통화 낱말이 그 열의 통화와 맞아야 함("3,500달러" ← 3,500유로)
+        cm_ = CURRENCY_AFTER.match(after)
+        unit = cm_.group(1) if cm_ else ("$" if body[max(ns - 1, 0):ns] == "$" else None)
+        if not pct and unit in CURRENCY_WORDS:
+            pool = in_clause or [t for t in ref_tx if t in txs] or list(txs)
+            pairs = [(t, f) for t in pool for f in TX_AMOUNT_FIELDS
+                     if getattr(txs[t], f) is not None and _matches(x, dec, False, getattr(txs[t], f))]
+            cur = {(t, f): ("US Dollar" if f == "amount_usd" else
+                            txs[t].payment_currency if f == "amount_paid" else txs[t].receiving_currency) for t, f in pairs}
+            if pairs and not any(c in CURRENCY_WORDS[unit] for c in cur.values()):
+                res.add("ATTR_MISMATCH", where, f"'{raw}{unit}' — 이 금액은 {sorted(set(cur.values()))} 금액인데 {unit} 로 씀",
+                        expected=sorted(set(cur.values())), found=f"{raw}{unit}")
 
         if in_ref or any(_matches(x, dec, pct, v) for v in allowed_constants.values()):
             continue
@@ -454,6 +547,32 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         if cm:
             res.add("MUST_ABSTAIN", where, f"정보 부족({'; '.join(why)})인데 확신 표현 '{cm.group(0)}'",
                     expected="판단 보류 · 추가 조사", found=cm.group(0))
+    if kind != "check" and refs and not NEGATED_CLAIM.search(text):
+        _check_support_strength(text, vals, ref_tx, facts, where, res)
+
+
+def _check_support_strength(text: str, vals: dict[str, Any], ref_tx: set[str], facts: CaseFacts, where: str,
+                            res: Result) -> None:
+    """주장 강도 ↔ refs (규칙으로 볼 수 있는 것만). refs 가 비어 있으면 UNSUPPORTED_JUDGMENT 쪽에서 본다."""
+    m = MULTI_RE.search(text)
+    if m:
+        counts = {r: v for r, v in vals.items() if r[:4] in ("agg:", "crit") and isinstance(v, (int, float))
+                  and not isinstance(v, bool) and COUNT_KEY.search(r.split(":", 1)[1].rsplit(".", 1)[-1])}
+        if len(ref_tx) < 2 and not any(v >= 2 for v in counts.values()):
+            res.add("WEAK_SUPPORT", where, f"'{m.group(0)}' — 여러 건 주장인데 refs 는 거래 {len(ref_tx)}건"
+                    + (f", 건수 값 {[_fmt(v) for v in counts.values()]}" if counts else ""),
+                    expected="거래 refs 2건 이상 또는 2 이상인 건수 값(crit · agg)", found=sorted(vals))
+    base_refs = [r for r in vals if r == "crit:4.multiple" or (r.startswith("agg:") and BASELINE_AGG.search(r))]
+    s, b = STRONG_SURGE_RE.search(text), BASELINE_RE.search(text)
+    if (s or b) and not base_refs:
+        res.add("WEAK_SUPPORT", where, f"'{(s or b).group(0)}' — 평소(기준선) 대비 주장인데 기준선 refs 가 없음",
+                expected="crit:4.multiple 또는 평균류 agg", found=sorted(vals))
+    elif s:
+        c4 = facts.criterion(4)
+        if c4 is None or not c4.met:
+            res.add("WEAK_SUPPORT", where, f"'{s.group(0)}' — 급증 주장인데 기준 ④(금액 급증)가 "
+                    + ("판단 불가" if c4 is not None and c4.met is None else "해당하지 않음"),
+                    expected="기준 ④ met=true", found=s.group(0))
 
 
 def _criterion_constants(cid: int) -> dict[str, float]:
@@ -503,6 +622,31 @@ def check_law_citation(c: dict, where: str, res: Result, laws: dict[str, LawChun
     if qm.cut_number:
         res.add("CITATION_QUOTE_CUT_NUMBER", where, "인용문이 원문 숫자 표현 중간에서 시작하거나 끝남(예: '3천만원' → '천만원')",
                 found=q)
+    if c.get("purpose"):
+        _check_interpretation(str(q), str(c["purpose"]), where, res)
+
+
+def _check_interpretation(quote: str, purpose: str, where: str, res: Result) -> None:
+    """인용문은 원문과 같을 때, purpose(인용 이유 · 해석)가 인용문과 어긋나는지 규칙으로 일부만 본다.
+    (1) 조동사: 인용문 '하여야 한다 · 할 수 있다 · 아니 된다' ↔ purpose '의무 · 재량/권한 · 금지'
+    (2) purpose 의 금액 · 기간은 인용문에 있어야 함 (3) 같은 금액의 이하 · 이상 · 초과 · 미만이 같아야 함.
+    주체(누가 하는가) · 예외 조항 · '의심'과 '확인' 같은 요건 차이는 못 본다 → 사람 평가(docs/validator_eval.md §6)."""
+    qm_ = {k for k, p in QUOTE_MODAL.items() if p.search(quote)}
+    pm_ = {k for k, p in PURPOSE_MODAL.items() if p.search(purpose)}
+    if qm_ and pm_ and not (qm_ & pm_):
+        res.add("CITATION_MISREAD", where, f"인용문은 {sorted(qm_)} 인데 purpose 는 {sorted(pm_)} 로 해석",
+                expected=sorted(qm_), found=purpose)
+    nq, npur = norm_quote(quote), norm_quote(purpose)
+    for m in LAW_AMOUNT_RE.finditer(npur):
+        amt = m.group(0)
+        if amt not in nq:
+            res.add("CITATION_MISREAD", where, f"purpose 의 '{amt}' 가 인용문에 없음", expected=quote, found=amt)
+            continue
+        pb = BOUND_WORDS.match(npur, m.end())
+        qb = BOUND_WORDS.match(nq, nq.find(amt) + len(amt))
+        if pb and qb and pb.group(0) != qb.group(0):
+            res.add("CITATION_MISREAD", where, f"인용문은 '{amt}{qb.group(0)}' 인데 purpose 는 '{amt}{pb.group(0)}'",
+                    expected=amt + qb.group(0), found=amt + pb.group(0))
 
 
 def check_citations(cits: list[dict], res: Result, registry: dict[str, KBDoc],
