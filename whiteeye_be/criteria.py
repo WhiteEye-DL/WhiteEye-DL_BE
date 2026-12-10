@@ -95,6 +95,78 @@ class CriteriaIndex:
 
         return result
 
+    # ---- CaseFacts용 설명: for_tx와 같은 창 · 같은 판정에 값과 근거 거래를 붙인다 ----
+
+    def row_of(self, tx_id: str) -> int:
+        return self._by_id[tx_id]
+
+    def tx_id_at(self, row: int) -> str:
+        return str(self._tx_ids[row])
+
+    def account_window(self, account: str, *, incoming: bool, start: int, end: int,
+                       exclude_row: int | None = None) -> np.ndarray:
+        """[start, end] 안에서 그 계좌가 받거나 보낸 행 (①·②와 같은 창)."""
+        timelines = self._incoming if incoming else self._outgoing
+        rows = timelines.get(account, _EMPTY).window(start, end, include_end=True)
+        return rows if exclude_row is None else rows[rows != exclude_row]
+
+    def _chain_path(self, account: str, before: int, start: int, remaining: int) -> list[int] | None:
+        """_has_chain과 같은 순서로 찾고, 찾은 경로(가까운 입금부터)를 돌려준다."""
+        incoming = self._incoming.get(account, _EMPTY).window(start, before)
+        for row in incoming[::-1]:
+            sender = self._sender[row]
+            if sender == account:
+                continue
+            if remaining == 1:
+                return [int(row)]
+            rest = self._chain_path(sender, self._times[row], start, remaining - 1)
+            if rest is not None:
+                return [int(row)] + rest
+        return None
+
+    def explain(self, tx_id: str) -> list[dict]:
+        """기준 ①~④ 각각의 met · values · 근거 행. met 판정은 for_tx와 같다."""
+        row = self._by_id[tx_id]
+        ts = int(self._times[row])
+        start = ts - WINDOW.value
+        sender, receiver = self._sender[row], self._receiver[row]
+        paid = float(self._paid[row])
+
+        sent = self.account_window(sender, incoming=False, start=start, end=ts, exclude_row=row)
+        n_receivers = len(set(self._receiver[sent]) | {receiver})
+
+        received = np.sort(self.account_window(sender, incoming=True, start=start, end=ts,
+                                               exclude_row=row))
+        recv_sum = float(np.nansum(self._received[received]))
+
+        chain: list[int] = []
+        for depth in (3, 2, 1):
+            chain = self._chain_path(sender, ts, start, depth) or []
+            if chain:
+                break
+
+        history = self._paid[self._outgoing.get(sender, _EMPTY).before(ts)]
+        history = history[~np.isnan(history)]
+        median = float(np.median(history)) if history.size else None
+
+        return [
+            {"id": 1, "met": n_receivers >= 3, "values": {"n_receivers": n_receivers},
+             "evidence_rows": self._by_time(sent)},
+            {"id": 2, "met": bool(recv_sum >= 0.5 * paid),
+             "values": {"recv_sum_24h": recv_sum, "amount_paid": paid,
+                        "recv_ratio": None if paid == 0 else recv_sum / paid},
+             "evidence_rows": self._by_time(received)},
+            {"id": 3, "met": len(chain) == 3, "values": {"chain_depth": len(chain)},
+             "evidence_rows": chain if len(chain) == 3 else []},
+            {"id": 4, "met": median is not None and paid >= 5 * median,
+             "values": {"n_prior_sends": int(history.size), "prior_median_paid": median,
+                        "paid_to_median_ratio": None if not median else paid / median},
+             "evidence_rows": []},
+        ]
+
+    def _by_time(self, rows: np.ndarray) -> list[int]:
+        return sorted((int(r) for r in rows), key=lambda r: (self._times[r], self._tx_ids[r]))
+
 
 def criteria_for(txns: pd.DataFrame, tx_id: str) -> list[int]:
     return CriteriaIndex(txns).for_tx(tx_id)

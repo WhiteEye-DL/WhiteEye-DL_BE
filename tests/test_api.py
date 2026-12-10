@@ -104,6 +104,34 @@ def test_related_respects_server_cut(client):
         assert all(x["row"]["timestamp"] <= "2022-09-09T12:00:00" for x in body["related"])
 
 
+def test_case_facts_respect_server_cut(client):
+    client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
+    rows = client.get("/api/replay/state").json()["queue_top"]
+    assert rows
+    for r in rows:
+        res = client.get(f"/api/transactions/{r['tx_id']}/case-facts")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["as_of"] == "2022-09-09T12:00:00"
+        assert body["target"]["tx_id"] == r["tx_id"]
+        assert [c["id"] for c in body["criteria"] if c["met"]] == r["criteria"]
+        assert all(x["tx"]["timestamp"] <= "2022-09-09T12:00:00" for x in body["related"])
+
+
+def test_case_facts_for_future_or_unscored_txn_is_404(client, served):
+    client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
+    sc = served.scores
+    future = sc[(sc["day"] == DAY) & (sc["timestamp"] > "2022-09-09 13:00")].iloc[0]
+    res = client.get(f"/api/transactions/{future['tx_id']}/case-facts")
+    assert res.status_code == 404
+    assert future["sender"] not in res.text
+    unscored = served.txns[~served.txns["tx_id"].isin(sc["tx_id"])].iloc[0]["tx_id"]
+    assert client.get(f"/api/transactions/{unscored}/case-facts").status_code == 404
+    assert client.get("/api/transactions/nope/case-facts").status_code == 404
+
+
 def test_related_for_future_txn_is_404(client, served):
     client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
     pump(client)

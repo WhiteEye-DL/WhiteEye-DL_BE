@@ -1,0 +1,197 @@
+{
+  "case_id": "C-20220907-100",
+  "as_of": "2022-09-07T15:00:00",
+  "tx_time": "2022-09-07T13:05:00",
+  "target": {
+    "tx_id": "100",
+    "timestamp": "2022-09-07T13:05:00",
+    "sender": "1:A",
+    "receiver": "2:B",
+    "amount_paid": 1000.0,
+    "payment_currency": "US Dollar",
+    "amount_received": 1000.0,
+    "receiving_currency": "US Dollar",
+    "payment_format": "ACH",
+    "amount_usd": 1000.0
+  },
+  "score": 3.2,
+  "rank_in_day": 7,
+  "model_run_id": "m1",
+  "criteria": [
+    {
+      "id": 1,
+      "met": true,
+      "values": {
+        "n_receivers": 3
+      },
+      "evidence_tx_ids": [
+        "60",
+        "61"
+      ]
+    },
+    {
+      "id": 2,
+      "met": true,
+      "values": {
+        "recv_sum_24h": 600.0,
+        "amount_paid": 1000.0,
+        "recv_ratio": 0.6
+      },
+      "evidence_tx_ids": [
+        "70"
+      ]
+    },
+    {
+      "id": 3,
+      "met": true,
+      "values": {
+        "chain_depth": 3
+      },
+      "evidence_tx_ids": [
+        "70",
+        "80",
+        "81"
+      ]
+    },
+    {
+      "id": 4,
+      "met": true,
+      "values": {
+        "n_prior_sends": 5,
+        "prior_median_paid": 80.0,
+        "paid_to_median_ratio": 12.5
+      },
+      "evidence_tx_ids": []
+    }
+  ],
+  "related": [
+    {
+      "tx": {
+        "tx_id": "90",
+        "timestamp": "2022-09-07T14:00:00",
+        "sender": "2:B",
+        "receiver": "8:H",
+        "amount_paid": 900.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 900.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 900.0
+      },
+      "hop": 1,
+      "direction": "out",
+      "method": "simple_direct",
+      "relation": "받은 계좌가 다시 보낸 돈",
+      "after_target": true
+    },
+    {
+      "tx": {
+        "tx_id": "70",
+        "timestamp": "2022-09-07T10:00:00",
+        "sender": "5:E",
+        "receiver": "1:A",
+        "amount_paid": 600.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 600.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 600.0
+      },
+      "hop": 1,
+      "direction": "in",
+      "method": "simple_direct",
+      "relation": "보낸 계좌로 들어온 돈",
+      "after_target": false
+    },
+    {
+      "tx": {
+        "tx_id": "61",
+        "timestamp": "2022-09-07T09:00:00",
+        "sender": "1:A",
+        "receiver": "4:D",
+        "amount_paid": 60.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 60.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 60.0
+      },
+      "hop": 1,
+      "direction": "out",
+      "method": "simple_direct",
+      "relation": "보낸 계좌가 보낸 다른 돈",
+      "after_target": false
+    },
+    {
+      "tx": {
+        "tx_id": "60",
+        "timestamp": "2022-09-07T08:00:00",
+        "sender": "1:A",
+        "receiver": "4:C",
+        "amount_paid": 50.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 50.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 50.0
+      },
+      "hop": 1,
+      "direction": "out",
+      "method": "simple_direct",
+      "relation": "보낸 계좌가 보낸 다른 돈",
+      "after_target": false
+    },
+    {
+      "tx": {
+        "tx_id": "80",
+        "timestamp": "2022-09-07T07:00:00",
+        "sender": "6:F",
+        "receiver": "5:E",
+        "amount_paid": 600.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 600.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 600.0
+      },
+      "hop": 2,
+      "direction": "in",
+      "method": "simple_hop",
+      "relation": "2단계 연결",
+      "after_target": false
+    },
+    {
+      "tx": {
+        "tx_id": "81",
+        "timestamp": "2022-09-07T01:00:00",
+        "sender": "7:G",
+        "receiver": "6:F",
+        "amount_paid": 600.0,
+        "payment_currency": "US Dollar",
+        "amount_received": 600.0,
+        "receiving_currency": "US Dollar",
+        "payment_format": "ACH",
+        "amount_usd": 600.0
+      },
+      "hop": 3,
+      "direction": "in",
+      "method": "criterion_chain",
+      "relation": "③ 연쇄 이동 근거 3단계 입금",
+      "after_target": false
+    }
+  ],
+  "aggregates": {
+    "sender_out_24h_count": 2,
+    "sender_out_24h_usd_sum": 110.0,
+    "sender_in_24h_count": 1,
+    "sender_in_24h_usd_sum": 600.0,
+    "receiver_in_24h_count": 0,
+    "receiver_in_24h_usd_sum": 0.0
+  },
+  "unknowns": [
+    "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+    "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+    "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+  ],
+  "criteria_version": "be-v2.1-c1to4"
+}

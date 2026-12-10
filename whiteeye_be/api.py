@@ -17,6 +17,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, field_validator
 
 from .bus import Bus, KafkaBus
+from .case_facts import CaseFactsIndex
 from .config import Settings
 from .contracts import load_serving
 from .metrics import ComplianceCollector, Metrics
@@ -53,6 +54,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         index = RelatedIndex(serving.txns)
         app.state.serving = serving
         app.state.index = index
+        app.state.case_facts = CaseFactsIndex(serving.txns, serving.scores, settings, related=index)
         app.state.engine = ReplayEngine(serving, index, settings)
         app.state.store = ReviewStore(settings.db_path)
         compliance = ComplianceCollector(app.state.store)
@@ -288,6 +290,17 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             "n_more": rel.n_more,
             "visible_until": e.cut.isoformat(),
         }
+
+    @app.get("/api/transactions/{tx_id}/case-facts")
+    def case_facts(tx_id: str):
+        e = engine()
+        try:
+            facts = app.state.case_facts.build(tx_id, e.cut)
+        except (KeyError, NotVisible):
+            raise HTTPException(404, NOT_FOUND)
+        facts["related"] = [r for r in facts["related"]
+                            if drop_future([r["tx"]], e.cut, "case_facts")]
+        return facts
 
     @app.post("/api/reviews", status_code=201)
     def add_review(body: ReviewIn):
