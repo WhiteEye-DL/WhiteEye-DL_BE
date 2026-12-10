@@ -124,6 +124,51 @@ def test_report_uses_validated_assist(client):
     assert r["sections"]["5_suspicion_basis"]["reviewer_opinion"]["opinion"] == "investigate"
 
 
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_review_assist_api_exposes_only_codes_for_hidden_sentences(client, tmp_path, failed):
+    tx = _first(client)
+    facts = client.get(f"/api/transactions/{tx}/case-facts").json()
+    opinion = template_opinion(facts)
+    valid_text = opinion["facts"][0]["text"]
+    amount = "814,630,975.27"
+    bad_text = f"거래 TX{tx}의 금액은 {amount} {facts['target']['payment_currency']}입니다."
+    index = len(opinion["facts"])
+    opinion["facts"].append({"text": bad_text, "refs": [f"tx:{tx}.amount_paid"]})
+    if failed:
+        opinion["ai_recommendation"] = "exclude"
+    (tmp_path / f"{facts['case_id']}.json").write_text(json.dumps(opinion, ensure_ascii=False), encoding="utf-8")
+    client.app.state.generator = StoredGenerator(tmp_path)
+
+    path = f"/api/transactions/{tx}/review-assist"
+    posted = client.post(path)
+    assert posted.status_code == 200
+    body = posted.json()
+    stored = client.app.state.assists.latest(tx)
+    where = f"facts[{index}]"
+    internal = next(sentence for sentence in stored["sentences"] if sentence["where"] == where)
+    assert internal["text"] == bad_text and internal["codes"]
+    assert any(amount in issue["message"] for issue in stored["validation"]["issues"])
+    assert body["status"] == ("failed" if failed else "blocked")
+    assert next(sentence for sentence in body["sentences"] if sentence["where"] == where) == {
+        "where": where, "codes": internal["codes"],
+    }
+    assert amount not in posted.text
+    if failed:
+        assert body["ai_assist"] is None
+        assert all(set(sentence) == {"where", "codes"} for sentence in body["sentences"])
+    else:
+        assert body["sentences"][0]["text"] == valid_text
+    assert client.get(path).json() == body
+
+    client.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "거래 확인"})
+    report = client.post("/api/reports", json={"tx_id": tx})
+    assert report.status_code == 201
+    assert amount not in report.text
+    if not failed:
+        assert valid_text in report.json()["sections"]["5_suspicion_basis"]["narrative"]
+
+
 def test_vendored_validator_matches_source_record():
     """검증기 사본을 BE에서 고치지 않았는지: SOURCE.md 해시와 같아야 한다(바꾸려면 AI 저장소에서 고치고 다시 받기)."""
     import hashlib

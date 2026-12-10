@@ -153,6 +153,28 @@ def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None 
             "validation": _validation(res), "sentences": sentences, "facts_replaced_by_template": replaced}
 
 
+def public_assist(result: dict) -> dict:
+    """내부 검증 결과에서 화면과 보고서에 내보낼 필드만 고른다."""
+    failed = result["status"] == "failed"
+    hidden = {s["where"] for s in result["sentences"] if failed or s["status"] == "blocked"}
+    if not failed and not hidden:
+        return result
+    sentences = [
+        {"where": s["where"], "codes": s["codes"]} if s["where"] in hidden else s
+        for s in result["sentences"]
+    ]
+    validation = result["validation"]
+    if validation is not None:
+        # 진단 문구에도 검증에서 걸린 금액이나 인용 조각이 섞일 수 있다.
+        issues = [
+            {**issue, "message": "검증을 통과하지 못한 결과의 세부 내용은 숨겼습니다."}
+            if failed or issue["where"] in hidden else issue
+            for issue in validation["issues"]
+        ]
+        validation = {**validation, "issues": issues}
+    return {**result, "sentences": sentences, "validation": validation}
+
+
 def make_generator(mode: str, store: Path) -> Generator:
     if mode == "template":
         return TemplateGenerator()

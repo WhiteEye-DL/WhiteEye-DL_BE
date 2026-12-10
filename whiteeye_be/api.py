@@ -26,7 +26,7 @@ from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
 from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
-from .review_assist import AssistStore, assist, make_generator
+from .review_assist import AssistStore, assist, make_generator, public_assist
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
@@ -318,14 +318,15 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         out = assist(facts, app.state.generator)
         if out["status"] == "failed" and out.get("reason") == "생성 결과 없음":
             raise HTTPException(503, f"심사 의견을 만들 수 없습니다(생성 방식: {app.state.generator.mode})")
-        return app.state.assists.add(tx_id, out)
+        app.state.assists.add(tx_id, out)
+        return public_assist(out)
 
     @app.get("/api/transactions/{tx_id}/review-assist")
     def get_review_assist(tx_id: str):
         out = app.state.assists.latest(tx_id)
         if out is None:
             raise HTTPException(404, "이 거래의 심사 의견이 없습니다")
-        return out
+        return public_assist(out)
 
     # ---- 모의 보고서 (공통 연동 명세 §4) ----
     @app.post("/api/reports", status_code=201)
@@ -334,8 +335,9 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         history = app.state.store.history(body.tx_id)
         if not history:
             raise HTTPException(409, "담당자 의견을 먼저 저장해 주세요")
+        latest_assist = app.state.assists.latest(body.tx_id)
         draft = draft_from(facts, history[-1], datetime.now().isoformat(timespec="seconds"),
-                           assist=app.state.assists.latest(body.tx_id))
+                           assist=public_assist(latest_assist) if latest_assist is not None else None)
         try:
             return app.state.reports.create(draft)
         except Conflict as err:
