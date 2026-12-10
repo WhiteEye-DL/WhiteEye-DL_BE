@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 TEMPLATE_AUTHOR = "WhiteEye 템플릿 생성기"
 DISCLAIMER = ("모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. "
@@ -39,12 +39,23 @@ class ReportCreate(BaseModel):
 
 
 class ReportEdit(BaseModel):
+    """사람이 고칠 수 있는 것: 담당자 서술(reviewer_narrative) · 메모(notes) · 상태 · 검토자.
+    생성 서술(narrative)과 사실 · 기준 · 점수 칸은 고칠 수 없다(보내면 422). 내용을 고치면 이유(edit_reason)가 필요하다."""
+    model_config = ConfigDict(extra="forbid")
+
     author: str
     reviewer: str | None = None
-    narrative: str | None = None
+    reviewer_narrative: str | None = None
     notes: str | None = None
+    edit_reason: str | None = None
     status: Literal["revised", "reviewed"] = "revised"
-    base_version: int | None = None
+    base_version: int     # 읽은 버전. 그사이 새 버전이 생겼으면 409
+
+    @model_validator(mode="after")
+    def reason_for_content_change(self) -> "ReportEdit":
+        if (self.reviewer_narrative is not None or self.notes is not None) and not (self.edit_reason or "").strip():
+            raise ValueError("서술 · 메모를 고칠 때는 수정 이유(edit_reason)를 적어 주세요")
+        return self
 
     @field_validator("author")
     @classmethod
@@ -128,7 +139,10 @@ def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) 
                 "model_run_id": facts["model_run_id"],
                 "reviewer_opinion": {k: review[k] for k in ("opinion", "reason", "created_at")},
                 "ai_recommendation": ai["ai_recommendation"] if ai else None,
-                "narrative": (_assist_narrative(ai) + " " + _reviewer_line(review)) if ai else _narrative(facts, review),
+                # 생성 방식 · 시각: 템플릿 · 저장본 · 실제 RAG 문장을 구분한다
+                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at")} if ai else None,
+                "narrative": (_assist_narrative(ai) + " " + _reviewer_line(review)) if ai else _narrative(facts, review),  # 생성 서술(읽기 전용)
+                "reviewer_narrative": "",                  # 담당자가 덧붙이는 서술
             },
             "6_analysis_notes": {
                 "related": [{"tx_id": r["tx"]["tx_id"], "hop": r["hop"], "relation": r["relation"],
@@ -139,6 +153,8 @@ def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) 
         },
         "citations": list(ai.get("citations", [])) if ai else [],
         "validation": assist["validation"] if ai else {"ok": True, "issues": []},
+        "validation_state": "validated",   # 사람이 서술을 고치면 needs_revalidation
+        "edit_reason": None,
         "disclaimer": DISCLAIMER,
     }
 
@@ -195,14 +211,15 @@ class ReportStore:
                     "SELECT body FROM reports WHERE report_id=?", (report_id,))} | {e.author}
                 if e.reviewer is not None and e.reviewer in authors:
                     raise RoleClash("검토자는 이 보고서의 어느 버전도 쓰지 않은 사람이어야 합니다(업무규정 제82조 제2항)")
-                if e.base_version is not None and e.base_version != prev["version"]:
+                if e.base_version != prev["version"]:
                     raise Conflict(f"최신 버전은 {prev['version']}입니다. 다시 읽고 고쳐 주세요")
                 body = json.loads(row[0])
                 body.update(version=prev["version"] + 1, previous_version=prev["version"], status=e.status,
-                            author=e.author, reviewer=e.reviewer,
+                            author=e.author, reviewer=e.reviewer, edit_reason=e.edit_reason,
                             created_at=datetime.now().isoformat(timespec="seconds"))
-                if e.narrative is not None:
-                    body["sections"]["5_suspicion_basis"]["narrative"] = e.narrative
+                if e.reviewer_narrative is not None:
+                    body["sections"]["5_suspicion_basis"]["reviewer_narrative"] = e.reviewer_narrative
+                    body["validation_state"] = "needs_revalidation"
                 if e.notes is not None:
                     body["sections"]["6_analysis_notes"]["notes"] = e.notes
                 c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at) VALUES (?,?,?,?,?)",

@@ -45,7 +45,7 @@ flowchart LR
 
 ## 🔌 API
 
-**FE 연동 기준은 [`docs/API.md` v2.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
+**FE 연동 기준은 [`docs/API.md` v2.3.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -56,9 +56,12 @@ flowchart LR
 | `GET /api/transactions/{tx_id}/related` | 관련 거래(근거). 아직 안 보이는 거래면 404 |
 | `POST /api/reviews` · `GET /api/reviews?day=` · `GET /api/reviews/{tx_id}/history` | 담당자 의견 저장 · 목록 · 이력 |
 | `GET /api/models` | 모델 카드 |
+| `GET /api/transactions/{tx_id}/case-facts` | 심사 사실 묶음(CaseFacts) |
+| `POST /api/reports` · `PUT /api/reports/{id}` · `GET …/versions` | 모의 보고서 초안 · 수정(새 버전) · 버전 목록 |
 
 - 담당자 의견: `priority_report`(우선 보고 검토) · `investigate`(추가 조사) · `exclude`(제외). **사유는 꼭 적어야 해요.**
 - 위험 점수는 검토 우선순위용이에요. 확정 판정이 아니에요.
+- 보고서 작성자 · 검토자는 **인증 없이 이름만** 받아요(시연 범위). 실제 업무라면 로그인 사용자로 바꿔야 해요.
 
 ## ▶️ 실행
 

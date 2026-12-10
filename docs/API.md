@@ -1,4 +1,4 @@
-# API 계약 v2.5 (2026-12-10)
+# API 계약 v2.5.1 (2026-12-10)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -89,7 +89,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `POST /api/transactions/{tx_id}/review-assist` | — | 심사 의견 생성 · 검증 결과 ([review_assist](mock/review_assist.json)) | 안 보이는 거래 404, 생성 불가(저장된 의견 없음) 503 |
 | `GET /api/transactions/{tx_id}/review-assist` | — | 가장 최근 결과 | 없으면 404 |
 | `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 이미 보고서 있음 409, 안 보이는 거래 404 |
-| `PUT /api/reports/{report_id}` | `{"author","reviewer"?,"narrative"?,"notes"?,"status"?,"base_version"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
+| `PUT /api/reports/{report_id}` | `{"author","base_version","reviewer"?,"reviewer_narrative"?,"notes"?,"edit_reason"?,"status"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 · `base_version` 없음 · 서술 · 메모를 고치는데 `edit_reason` 없음 · 고칠 수 없는 칸(`narrative` 등)을 보냄 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
 | `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
 | `GET /api/transactions/{tx_id}/report` | — | 그 거래 보고서의 최신 버전 | 없으면 404 |
 | `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
@@ -153,9 +153,11 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 - 1판은 CaseFacts(그 시각 `visible_until` 기준)와 그 거래의 **가장 최근 담당자 의견**으로 서버가 만듭니다. 최근 심사 의견(ReviewAssist)이 있으면 검증을 통과한 문장 · 인용 · 검증 결과를 쓰고, 없으면 템플릿 문장만 씁니다(`validation: {ok: true, issues: []}`, `citations: []`).
 - `sections`: 시행령 제7조 제1항 순서 — `1_institution` 보고기관 · `2_date_place` 거래 일자 · `3_counterparty` 상대방 · `4_transaction` 거래 내용 · `5_suspicion_basis` 의심 근거(해당 기준과 계산값 · 모델 점수 · 순위 · 담당자 의견 · `narrative`) · `6_analysis_notes` 분석 참고(관련 거래 · `unknowns` · `notes`).
-- 수정(`PUT`)은 **새 버전을 더합니다.** 이전 버전은 지우거나 덮어쓰지 않습니다. 사람이 고칠 수 있는 칸은 `narrative`와 `notes`뿐이고, 거래 사실 · 기준 · 점수 칸은 바뀌지 않습니다. 안 보낸 칸은 이전 버전 값을 이어받습니다.
+- 수정(`PUT`)은 **새 버전을 더합니다.** 이전 버전은 지우거나 덮어쓰지 않습니다. 사람이 고칠 수 있는 칸은 `5_suspicion_basis.reviewer_narrative`(담당자 서술)와 `6_analysis_notes.notes`뿐입니다. 생성 서술 `narrative`와 거래 사실 · 기준 · 점수 칸은 읽기 전용이라, 원본 사실 · AI 문장과 담당자가 덧붙인 글이 섞이지 않습니다. 안 보낸 칸은 이전 버전 값을 이어받습니다.
+- 서술 · 메모를 고치면 `edit_reason`(수정 이유)이 필요하고, 그 버전에 남습니다. 담당자 서술을 고치면 `validation_state`가 `validated` → `needs_revalidation`이 됩니다(사람이 쓴 글은 검증기를 거치지 않았다는 뜻, `validation`은 1판 생성 서술의 결과).
+- 작성자 · 검토자는 인증 없이 이름만 받습니다(시연 범위).
 - `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이어야 합니다(업무규정 제82조 제2항, 아니면 422). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
-- 동시에 고칠 때는 읽은 버전을 `base_version`으로 보내면, 그사이 다른 버전이 생겼을 때 409로 막습니다.
+- `base_version`(읽은 버전)은 필수입니다. 그사이 다른 버전이 생겼으면 409로 막습니다.
 - 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
 
 ### Review — 담당자 의견
@@ -210,5 +212,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.1 | 2026-12-09 | 이성진 | 관련 거래 Row의 `score` · `rank`는 점수 파일에 없는 거래면 `null` (구현 반영) |
 | v2.2 | 2026-12-09 | 이성진 | `GET /api/transactions/{tx_id}/case-facts` 추가 (공통 연동 명세 §2 CaseFacts, 기준 ①~④). 기존 경로 · 키 변화 없음 |
 | v2.3 | 2026-12-10 | 이성진 | 모의 보고서 저장 · 수정 · 버전 API 추가 (공통 연동 명세 §4 · §5). 1판은 CaseFacts + 최근 담당자 의견 템플릿, 수정은 새 버전으로 쌓음. 기존 경로 · 키 변화 없음 |
+| v2.3.1 | 2026-12-10 | 이성진 | 보고서 `PUT`: `base_version` 필수, `narrative` 대신 `reviewer_narrative` + `edit_reason`, `validation_state` 추가(양대천 #23 리뷰) |
 | v2.4 | 2026-12-10 | 이성진 | `POST · GET /api/transactions/{tx_id}/review-assist` 추가(심사 의견 생성 template · stored + AI 검증기). 보고서 1판이 검증 통과 문장을 씀. 기존 경로 · 키 변화 없음 |
-| **v2.5** | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
+| v2.5 | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
+| **v2.5.1** | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |

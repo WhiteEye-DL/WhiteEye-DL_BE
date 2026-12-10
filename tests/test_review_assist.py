@@ -121,6 +121,8 @@ def test_report_uses_validated_assist(client):
     narrative = r["sections"]["5_suspicion_basis"]["narrative"]
     assert assisted["ai_assist"]["facts"][0]["text"] in narrative
     assert r["sections"]["5_suspicion_basis"]["ai_recommendation"] == "recommend_investigation"
+    gen = r["sections"]["5_suspicion_basis"]["ai_generator"]
+    assert gen == {"mode": "template", "generated_at": assisted["generated_at"]}
     assert r["sections"]["5_suspicion_basis"]["reviewer_opinion"]["opinion"] == "investigate"
 
 
