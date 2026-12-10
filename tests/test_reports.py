@@ -83,21 +83,23 @@ def test_edit_adds_version_and_keeps_old(client):
     v1 = client.post("/api/reports", json={"tx_id": tx}).json()
     rid = v1["report_id"]
     res = client.put(f"/api/reports/{rid}", json={
-        "author": "담당자A", "narrative": "담당자가 고친 서술", "notes": "계좌 개설일 확인 필요", "base_version": 1})
+        "author": "담당자A", "reviewer_narrative": "담당자가 고친 서술", "edit_reason": "관련 거래 설명 보충",
+        "notes": "계좌 개설일 확인 필요", "base_version": 1})
     assert res.status_code == 200
     v2 = res.json()
     _validator().validate(v2)
     assert (v2["version"], v2["previous_version"], v2["status"]) == (2, 1, "revised")
     assert v2["author"] == "담당자A"
-    assert v2["sections"]["5_suspicion_basis"]["narrative"] == "담당자가 고친 서술"
+    assert v2["sections"]["5_suspicion_basis"]["reviewer_narrative"] == "담당자가 고친 서술"
+    assert v2["edit_reason"] == "관련 거래 설명 보충"
     assert v2["sections"]["6_analysis_notes"]["notes"] == "계좌 개설일 확인 필요"
     # 사실 칸은 수정으로 바뀌지 않는다
     for k in ("2_date_place", "3_counterparty", "4_transaction"):
         assert v2["sections"][k] == v1["sections"][k]
     v3 = client.put(f"/api/reports/{rid}", json={
-        "author": "담당자A", "reviewer": "책임자B", "status": "reviewed"}).json()
+        "author": "담당자A", "reviewer": "책임자B", "status": "reviewed", "base_version": 2}).json()
     assert (v3["version"], v3["reviewer"], v3["status"]) == (3, "책임자B", "reviewed")
-    assert v3["sections"]["5_suspicion_basis"]["narrative"] == "담당자가 고친 서술"  # 안 보낸 칸은 이전 값
+    assert v3["sections"]["5_suspicion_basis"]["reviewer_narrative"] == "담당자가 고친 서술"  # 안 보낸 칸은 이전 값
     versions = client.get(f"/api/reports/{rid}/versions").json()
     assert [v["version"] for v in versions] == [1, 2, 3]
     assert versions[0] == v1
@@ -107,11 +109,11 @@ def test_edit_adds_version_and_keeps_old(client):
 def test_author_cannot_review_own_version(client):
     tx = _reviewed_tx(client)
     rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
-    res = client.put(f"/api/reports/{rid}", json={"author": "담당자A", "reviewer": "담당자A"})
+    res = client.put(f"/api/reports/{rid}", json={"author": "담당자A", "reviewer": "담당자A", "base_version": 1})
     assert res.status_code == 422
-    res = client.put(f"/api/reports/{rid}", json={"author": "담당자A", "status": "reviewed"})
+    res = client.put(f"/api/reports/{rid}", json={"author": "담당자A", "status": "reviewed", "base_version": 1})
     assert res.status_code == 422  # 검토 완료에는 검토자가 필요
-    assert client.put(f"/api/reports/{rid}", json={"author": "  "}).status_code == 422
+    assert client.put(f"/api/reports/{rid}", json={"author": "  ", "base_version": 1}).status_code == 422
     assert [v["version"] for v in client.get(f"/api/reports/{rid}/versions").json()] == [1]
 
 
@@ -119,12 +121,12 @@ def test_reviewer_must_not_have_written_any_version(client):
     """바로 앞 버전 작성자만 보면, v2를 고친 사람이 v3에서 다른 이름 작성자와 함께 검토자가 될 수 있다."""
     tx = _reviewed_tx(client)
     rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
-    assert client.put(f"/api/reports/{rid}", json={"author": "담당자A", "narrative": "고침"}).status_code == 200
-    res = client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "담당자A", "status": "reviewed"})
+    assert client.put(f"/api/reports/{rid}", json={"author": "담당자A", "reviewer_narrative": "고침", "edit_reason": "보충", "base_version": 1}).status_code == 200
+    res = client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "담당자A", "status": "reviewed", "base_version": 2})
     assert res.status_code == 422
     assert "제82조" in res.json()["detail"]
     assert client.put(f"/api/reports/{rid}", json={
-        "author": "담당자C", "reviewer": "책임자B", "status": "reviewed"}).status_code == 200
+        "author": "담당자C", "reviewer": "책임자B", "status": "reviewed", "base_version": 2}).status_code == 200
     assert [v["version"] for v in client.get(f"/api/reports/{rid}/versions").json()] == [1, 2, 3]
 
 
@@ -143,14 +145,14 @@ def test_unknown_or_unseen_is_404(client, served):
     late = served.txns[(served.txns["day"] == DAY) & (served.txns["timestamp"] > "2022-09-09 02:00")].iloc[0]
     assert client.post("/api/reports", json={"tx_id": late["tx_id"]}).status_code == 404
     assert client.get("/api/reports/R-nope/versions").status_code == 404
-    assert client.put("/api/reports/R-nope", json={"author": "A"}).status_code == 404
+    assert client.put("/api/reports/R-nope", json={"author": "A", "base_version": 1}).status_code == 404
     assert client.get(f"/api/transactions/{late['tx_id']}/report").status_code == 404
 
 
 def test_versions_are_never_overwritten_in_db(client):
     tx = _reviewed_tx(client)
     rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
-    client.put(f"/api/reports/{rid}", json={"author": "A", "narrative": "x"})
+    client.put(f"/api/reports/{rid}", json={"author": "A", "reviewer_narrative": "x", "edit_reason": "보충", "base_version": 1})
     db = client.app.state.reports.db_path
     with sqlite3.connect(db) as c:
         with pytest.raises(sqlite3.IntegrityError):
@@ -158,3 +160,31 @@ def test_versions_are_never_overwritten_in_db(client):
                       (rid, tx))
         rows = c.execute("SELECT version FROM reports WHERE report_id=? ORDER BY version", (rid,)).fetchall()
     assert rows == [(1,), (2,)]
+
+
+def _report(client):
+    tx = _reviewed_tx(client)
+    return client.post("/api/reports", json={"tx_id": tx}).json()
+
+
+def test_put_requires_base_version(client):
+    rid = _report(client)["report_id"]
+    res = client.put(f"/api/reports/{rid}", json={"author": "A", "notes": "x", "edit_reason": "보충"})
+    assert res.status_code == 422
+
+
+def test_generated_narrative_is_read_only(client):
+    r = _report(client)
+    rid, generated = r["report_id"], r["sections"]["5_suspicion_basis"]["narrative"]
+    assert r["sections"]["5_suspicion_basis"]["reviewer_narrative"] == ""
+    assert r["validation_state"] == "validated"
+    # 생성 서술(narrative)은 PUT으로 고칠 수 없다
+    bad = client.put(f"/api/reports/{rid}", json={"author": "A", "narrative": "덮어쓰기", "base_version": 1})
+    assert bad.status_code == 422
+    # 내용을 고치면 이유가 있어야 한다
+    no_reason = client.put(f"/api/reports/{rid}", json={"author": "A", "reviewer_narrative": "보충", "base_version": 1})
+    assert no_reason.status_code == 422
+    v2 = client.put(f"/api/reports/{rid}", json={"author": "A", "reviewer_narrative": "보충",
+                                                 "edit_reason": "관련 거래 설명", "base_version": 1}).json()
+    assert v2["sections"]["5_suspicion_basis"]["narrative"] == generated
+    assert v2["validation_state"] == "needs_revalidation"   # 사람이 고친 글은 검증기를 거치지 않았다
