@@ -58,8 +58,8 @@
       "met": true,
       "values": {
         "n_prior_sends": 5,
-        "prior_median_paid": 80.0,
-        "paid_to_median_ratio": 12.5
+        "prior_median_usd": 80.0,
+        "usd_to_median_ratio": 12.5
       },
       "evidence_tx_ids": []
     },

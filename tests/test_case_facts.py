@@ -103,8 +103,8 @@ def test_criteria_values_and_evidence():
     assert by_id[2]["evidence_tx_ids"] == ["70"]
     assert by_id[3]["values"] == {"chain_depth": 3}
     assert by_id[3]["evidence_tx_ids"] == ["70", "80", "81"]
-    assert by_id[4]["values"] == {"n_prior_sends": 5, "prior_median_paid": 80.0,
-                                  "paid_to_median_ratio": 12.5}
+    assert by_id[4]["values"] == {"n_prior_sends": 5, "prior_median_usd": 80.0,
+                                  "usd_to_median_ratio": 12.5}
     assert by_id[4]["evidence_tx_ids"] == []
 
 
@@ -153,8 +153,8 @@ def test_unknowns_name_missing_history():
     facts = _facts(rows=[r for r in ROWS if r[0] not in {"50", "51", "52", "60", "61"}])
     by_id = {c["id"]: c for c in facts["criteria"]}
     assert by_id[4]["met"] is None                        # 이전 송금 3건 미만 → 판단 불가
-    assert by_id[4]["values"] == {"n_prior_sends": 0, "prior_median_paid": None,
-                                  "paid_to_median_ratio": None}
+    assert by_id[4]["values"] == {"n_prior_sends": 0, "prior_median_usd": None,
+                                  "usd_to_median_ratio": None}
     text = " ".join(facts["unknowns"])
     assert "이전 송금" in text
     assert "2022-09-07T01:00:00" in text  # 데이터가 24시간 창 중간에 시작

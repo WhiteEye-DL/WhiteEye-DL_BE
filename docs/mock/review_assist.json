@@ -45,7 +45,7 @@
           "crit:2.recv_ratio",
           "crit:3.chain_depth",
           "crit:4.n_prior_sends",
-          "crit:4.paid_to_median_ratio"
+          "crit:4.usd_to_median_ratio"
         ]
       }
     ],
@@ -76,7 +76,7 @@
         "text": "④ 큰 금액 송금: 이번 송금액이 이전 송금 5건 중앙값의 12.5배입니다.",
         "refs": [
           "crit:4.n_prior_sends",
-          "crit:4.paid_to_median_ratio"
+          "crit:4.usd_to_median_ratio"
         ]
       }
     ],

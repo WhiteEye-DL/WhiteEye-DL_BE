@@ -104,3 +104,71 @@ def test_chain_ignores_same_minute_hop():
         ("4", "2022-09-07 09:00:00", "D", "C", 1, 1),
     ])
     assert 3 not in CriteriaIndex(txns).for_tx("1")
+
+
+def test_self_transfers_do_not_count_as_previous_sends_or_receipts():
+    txns = _transactions([
+        ("1", "2022-09-07 12:00", "A", "C", 90, 90),
+        ("2", "2022-09-07 09:00", "A", "A", 60, 60),
+        ("3", "2022-09-07 10:00", "A", "B", 10, 10),
+        ("4", "2022-09-07 11:00", "A", "B", 10, 10),
+    ])
+    index = CriteriaIndex(txns)
+    explained = {item["id"]: item for item in index.explain("1")}
+    assert explained[1]["values"]["n_receivers"] == 2
+    assert explained[2]["values"]["recv_usd_24h"] == 0
+    assert explained[4]["values"]["n_prior_sends"] == 2
+    assert explained[4]["met"] is None
+    assert index.for_tx("1") == [item["id"] for item in explained.values() if item["met"]] == []
+
+
+def test_self_transfer_anchor_adds_no_counterparty():
+    txns = _transactions([
+        ("1", "2022-09-07 12:00", "A", "A", 100, 100),
+        ("2", "2022-09-07 09:00", "B", "A", 5, 5),
+        ("3", "2022-09-07 10:00", "C", "A", 5, 5),
+        ("4", "2022-09-07 08:00", "A", "B", 30, 30),
+        ("5", "2022-09-07 08:30", "A", "C", 30, 30),
+    ])
+    index = CriteriaIndex(txns)
+    explained = {item["id"]: item for item in index.explain("1")}
+    assert explained[1]["values"]["n_receivers"] == 2
+    assert explained[5]["values"]["n_senders_to_receiver"] == 2
+    assert index.for_tx("1") == [item["id"] for item in explained.values() if item["met"]] == []
+
+
+def test_surge_compares_valid_usd_amounts_and_handles_missing_conversion():
+    txns = _transactions([
+        ("1", "2022-09-07 12:00", "A", "Z", 100, 100),
+        ("2", "2022-09-01 10:00", "A", "P", 1000, 1000),
+        ("3", "2022-09-02 10:00", "A", "Q", 1000, 1000),
+        ("4", "2022-09-03 10:00", "A", "R", 1000, 1000),
+        ("5", "2022-09-04 10:00", "A", "R", 1000, 1000),
+    ])
+    txns["amount_usd"] = [100, 10, 10, 10, float("inf")]
+    expected = {"n_prior_sends": 3, "prior_median_usd": 10.0, "usd_to_median_ratio": 10.0}
+    index = CriteriaIndex(txns)
+    assert _explain(txns, "1")[4]["values"] == expected
+    assert 4 in index.for_tx("1") and _explain(txns, "1")[4]["met"] is True
+
+    txns.loc[0, "amount_usd"] = float("nan")
+    assert _explain(txns, "1")[4]["met"] is None
+    assert _explain(txns, "1")[4]["values"]["usd_to_median_ratio"] is None
+    assert 4 not in CriteriaIndex(txns).for_tx("1")
+
+    txns.loc[0, "amount_usd"] = 100
+    txns.loc[3, "amount_usd"] = float("nan")
+    assert _explain(txns, "1")[4]["values"]["n_prior_sends"] == 2
+    assert _explain(txns, "1")[4]["met"] is None
+
+
+def test_chain_excludes_same_minute_between_prior_hops():
+    txns = _transactions([
+        ("1", "2022-09-07 12:00:00", "A", "Z", 100, 100),
+        ("2", "2022-09-07 11:00:40", "B", "A", 1, 1),
+        ("3", "2022-09-07 11:00:20", "C", "B", 1, 1),
+        ("4", "2022-09-07 10:00:00", "D", "C", 1, 1),
+    ])
+    index = CriteriaIndex(txns)
+    assert 3 not in index.for_tx("1")
+    assert _explain(txns, "1")[3]["evidence_rows"] == []
