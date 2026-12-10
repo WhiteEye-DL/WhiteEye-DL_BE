@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import re
 import time
+from datetime import datetime
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -24,6 +25,7 @@ from .metrics import ComplianceCollector, Metrics
 from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
+from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
@@ -57,6 +59,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         app.state.case_facts = CaseFactsIndex(serving.txns, serving.scores, settings, related=index)
         app.state.engine = ReplayEngine(serving, index, settings)
         app.state.store = ReviewStore(settings.db_path)
+        app.state.reports = ReportStore(settings.db_path)
         compliance = ComplianceCollector(app.state.store)
         app.state.metrics.registry.register(compliance)
         app.state.clients = set()
@@ -291,8 +294,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             "visible_until": e.cut.isoformat(),
         }
 
-    @app.get("/api/transactions/{tx_id}/case-facts")
-    def case_facts(tx_id: str):
+    def facts_at_cut(tx_id: str) -> dict:
         e = engine()
         try:
             facts = app.state.case_facts.build(tx_id, e.cut)
@@ -301,6 +303,49 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         facts["related"] = [r for r in facts["related"]
                             if drop_future([r["tx"]], e.cut, "case_facts")]
         return facts
+
+    @app.get("/api/transactions/{tx_id}/case-facts")
+    def case_facts(tx_id: str):
+        return facts_at_cut(tx_id)
+
+    # ---- 모의 보고서 (공통 연동 명세 §4) ----
+    @app.post("/api/reports", status_code=201)
+    def create_report(body: ReportCreate):
+        facts = facts_at_cut(body.tx_id)
+        history = app.state.store.history(body.tx_id)
+        if not history:
+            raise HTTPException(409, "담당자 의견을 먼저 저장해 주세요")
+        draft = draft_from(facts, history[-1], datetime.now().isoformat(timespec="seconds"))
+        try:
+            return app.state.reports.create(draft)
+        except Conflict as err:
+            raise HTTPException(409, str(err))
+
+    @app.put("/api/reports/{report_id}")
+    def edit_report(report_id: str, body: ReportEdit):
+        try:
+            out = app.state.reports.edit(report_id, body)
+        except Conflict as err:
+            raise HTTPException(409, str(err))
+        except RoleClash as err:
+            raise HTTPException(422, str(err))
+        if out is None:
+            raise HTTPException(404, "보고서를 찾을 수 없습니다")
+        return out
+
+    @app.get("/api/reports/{report_id}/versions")
+    def report_versions(report_id: str):
+        out = app.state.reports.versions(report_id)
+        if not out:
+            raise HTTPException(404, "보고서를 찾을 수 없습니다")
+        return out
+
+    @app.get("/api/transactions/{tx_id}/report")
+    def report_of(tx_id: str):
+        out = app.state.reports.latest_for_tx(tx_id)
+        if out is None:
+            raise HTTPException(404, "이 거래의 보고서가 없습니다")
+        return out
 
     @app.post("/api/reviews", status_code=201)
     def add_review(body: ReviewIn):

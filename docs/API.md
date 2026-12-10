@@ -1,4 +1,4 @@
-# API 계약 v2.2 (2026-12-09)
+# API 계약 v2.3 (2026-12-10)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -86,6 +86,10 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `POST /api/reviews` | `{"tx_id","opinion","reason"}` | Review, 201 | 사유 공백 · 잘못된 의견 422, 안 보이는 거래 404 |
 | `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
+| `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 이미 보고서 있음 409, 안 보이는 거래 404 |
+| `PUT /api/reports/{report_id}` | `{"author","base_version","reviewer"?,"reviewer_narrative"?,"notes"?,"edit_reason"?,"status"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 · `base_version` 없음 · 서술 · 메모를 고치는데 `edit_reason` 없음 · 고칠 수 없는 칸(`narrative` 등)을 보냄 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
+| `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
+| `GET /api/transactions/{tx_id}/report` | — | 그 거래 보고서의 최신 버전 | 없으면 404 |
 | `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
 
 ### Queue · RuleOutside
@@ -120,6 +124,19 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - `related`: 관련 거래 상위 10건(`/related`와 같은 범위) + ③ 연쇄 이동 근거 거래(`method: "criterion_chain"`, 범위 밖이어도 넣음). 기준 거래 뒤 거래는 `after_target: true`이고 심사 근거로 쓰지 않습니다. `direction`은 기준 계좌로 들어오면 `in`, 기준 계좌에서 나가면 `out`, 2단계 연결은 기준 거래보다 앞서면 `in`입니다.
 - `aggregates`: 보내는 계좌의 송금 · 입금, 받는 계좌의 입금 건수와 USD 합계. 창은 기준 ①·②와 같은 `[tx_time − 24h, tx_time]`이고 기준 거래 자신은 뺍니다.
 - `unknowns`: 데이터에 없어 확인할 수 없는 것(데이터 시작 시각 이전 이력, 고객 정보 등).
+
+### Report — 모의 의심거래 보고서 초안
+
+형식은 공통 연동 명세 §4와 `schemas/report_draft.schema.json`을 따릅니다. **실제 FIU 보고 양식이 아니며 범죄를 확정하지 않습니다**(`disclaimer`에 항상 들어감).
+
+- 1판은 CaseFacts(그 시각 `visible_until` 기준)와 그 거래의 **가장 최근 담당자 의견**으로 서버가 만듭니다. 서술은 템플릿 문장이고 LLM을 쓰지 않습니다(`author: "WhiteEye 템플릿 생성기"`, `validation: {ok: true, issues: []}`, `citations: []`). RAG 심사 의견이 연결되면 검증 통과 문장 · 인용이 여기에 들어갑니다.
+- `sections`: 시행령 제7조 제1항 순서 — `1_institution` 보고기관 · `2_date_place` 거래 일자 · `3_counterparty` 상대방 · `4_transaction` 거래 내용 · `5_suspicion_basis` 의심 근거(해당 기준과 계산값 · 모델 점수 · 순위 · 담당자 의견 · `narrative`) · `6_analysis_notes` 분석 참고(관련 거래 · `unknowns` · `notes`).
+- 수정(`PUT`)은 **새 버전을 더합니다.** 이전 버전은 지우거나 덮어쓰지 않습니다. 사람이 고칠 수 있는 칸은 `5_suspicion_basis.reviewer_narrative`(담당자 서술)와 `6_analysis_notes.notes`뿐입니다. 생성 서술 `narrative`와 거래 사실 · 기준 · 점수 칸은 읽기 전용이라, 원본 사실 · AI 문장과 담당자가 덧붙인 글이 섞이지 않습니다. 안 보낸 칸은 이전 버전 값을 이어받습니다.
+- 서술 · 메모를 고치면 `edit_reason`(수정 이유)이 필요하고, 그 버전에 남습니다. 담당자 서술을 고치면 `validation_state`가 `validated` → `needs_revalidation`이 됩니다(사람이 쓴 글은 검증기를 거치지 않았다는 뜻, `validation`은 1판 생성 서술의 결과).
+- 작성자 · 검토자는 인증 없이 이름만 받습니다(시연 범위).
+- `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이어야 합니다(업무규정 제82조 제2항, 아니면 422). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
+- `base_version`(읽은 버전)은 필수입니다. 그사이 다른 버전이 생겼으면 409로 막습니다.
+- 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
 
 ### Review — 담당자 의견
 
@@ -171,4 +188,6 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v1 | 2026-12-09 | 이성진 | 첫 계약 — Row · Snapshot · REST · Evidence · Review · WebSocket, Kafka 처리 완료 시각 |
 | v2 | 2026-12-09 | 이성진 | 검토 목록 (가) 통합 위험 상위 K로 변경(규칙은 `rule_hits` 표시, 목록 밖 규칙 경보 분리) · 거래 ID `tx_id`, 점수 `score`(raw) · `rank` · 모델 파일 규격(AI 저장소 이름) · Evidence → Related(`method`) · 의견 이력 · 모델 카드 · mock 파일 |
 | v2.1 | 2026-12-09 | 이성진 | 관련 거래 Row의 `score` · `rank`는 점수 파일에 없는 거래면 `null` (구현 반영) |
-| **v2.2** | 2026-12-09 | 이성진 | `GET /api/transactions/{tx_id}/case-facts` 추가 (공통 연동 명세 §2 CaseFacts, 기준 ①~④). 기존 경로 · 키 변화 없음 |
+| v2.2 | 2026-12-09 | 이성진 | `GET /api/transactions/{tx_id}/case-facts` 추가 (공통 연동 명세 §2 CaseFacts, 기준 ①~④). 기존 경로 · 키 변화 없음 |
+| **v2.3** | 2026-12-10 | 이성진 | 모의 보고서 저장 · 수정 · 버전 API 추가 (공통 연동 명세 §4 · §5). 1판은 CaseFacts + 최근 담당자 의견 템플릿, 수정은 새 버전으로 쌓음. 기존 경로 · 키 변화 없음 |
+| v2.3.1 | 2026-12-10 | 이성진 | 보고서 `PUT`: `base_version` 필수, `narrative` 대신 `reviewer_narrative` + `edit_reason`, `validation_state` 추가(양대천 #23 리뷰) |
