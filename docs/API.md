@@ -1,4 +1,4 @@
-# API 계약 v3.1 (2026-12-11)
+# API 계약 v3.2 (2026-12-11)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -83,7 +83,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/days/{day}/rule-outside` | — | 목록 밖 규칙 경보 ([rule_outside](mock/rule_outside.json)) | 마감 전 409 |
 | `GET /api/transactions/{tx_id}/related?m=10` | — | 관련 거래 ([related](mock/related.json)) | 없거나 아직 안 보이는 거래 404 (내용 없이) |
 | `GET /api/transactions/{tx_id}/case-facts` | — | 심사 사실 요약 CaseFacts ([case_facts](mock/case_facts.json)) | 없거나 아직 안 보이는 거래 · 점수 파일에 없는 거래 404 |
-| `POST /api/reviews` | `{"tx_id","opinion","reason"}` | Review, 201 | 사유 공백 · 잘못된 의견 422, 안 보이는 거래 404 |
+| `POST /api/reviews` | `{"tx_id","opinion","reason","by"?}` | Review, 201 | 사유 공백 · 잘못된 의견 · `by` 공백 422, 안 보이는 거래 404 |
 | `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
 | `POST /api/transactions/{tx_id}/review-assist` | — | 심사 의견 생성 · 검증 결과 ([review_assist](mock/review_assist.json)) | 안 보이는 거래 404, 생성 불가(저장된 의견 없음) 503 |
@@ -162,7 +162,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - 수정(`PUT`)은 **새 버전을 더합니다.** 이전 버전은 지우거나 덮어쓰지 않습니다. 사람이 고칠 수 있는 칸은 `5_suspicion_basis.reviewer_narrative`(담당자 서술)와 `6_analysis_notes.notes`뿐입니다. 생성 서술 `narrative`와 거래 사실 · 기준 · 점수 칸은 읽기 전용이라, 원본 사실 · AI 문장과 담당자가 덧붙인 글이 섞이지 않습니다. 안 보낸 칸은 이전 버전 값을 이어받습니다.
 - 서술 · 메모를 고치면 `edit_reason`(수정 이유)이 필요하고, 그 버전에 남습니다. 담당자 서술을 고치면 `validation_state`가 `validated` → `needs_revalidation`이 됩니다(사람이 쓴 글은 검증기를 거치지 않았다는 뜻, `validation`은 1판 생성 서술의 결과).
 - 작성자 · 검토자는 인증 없이 이름만 받습니다(시연 범위).
-- `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이어야 합니다(업무규정 제82조 제2항, 아니면 422). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
+- `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이고, **근거가 된 담당자 의견(`reviewer_opinion.by`)을 쓴 사람도 아니어야** 합니다(업무규정 제82조 제2항, 아니면 422). 의견 작성자 `by`는 `POST /api/reviews`에서 선택으로 받고(안 보내면 `null`, 그때는 보고서 작성자만 봅니다), 인증 없이 이름만 받습니다(시연 범위). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
 - `base_version`(읽은 버전)은 필수입니다. 그사이 다른 버전이 생겼으면 409로 막습니다.
 - 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
 
@@ -223,4 +223,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.5 | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
 | v2.5.1 | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
 | v3.0 | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
-| **v3.1** | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
+| v3.1 | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
+| **v3.2** | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
