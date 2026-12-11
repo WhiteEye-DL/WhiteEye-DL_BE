@@ -1,4 +1,4 @@
-# API 계약 v2.5.1 (2026-12-10)
+# API 계약 v2.6 (2026-12-11)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -132,7 +132,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 공통 연동 명세 §3 · §3-1을 따릅니다. **AI 권고일 뿐 담당자 결정이 아닙니다.** 담당자 결정은 `POST /api/reviews`의 `opinion`에만 저장하고, 이 응답으로 의견 칸을 미리 채우지 않습니다.
 
 ```json
-{ "status": "ready", "mode": "template", "as_of": "2022-09-09T12:00:00", "generated_at": "...",
+{ "status": "ready", "mode": "template", "kb_version": null, "as_of": "2022-09-09T12:00:00", "generated_at": "...",
   "ai_assist": { "case_id", "facts": [{"text","refs"}], "inferences", "criteria", "citations",
                  "missing_info", "additional_checks", "ai_recommendation": "recommend_investigation", "generator": {...} },
   "validation": { "ok": true, "issues": [{"code","where","message","severity"}] },
@@ -142,6 +142,8 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 - 생성 방식(`WHITEEYE_REVIEW_GENERATOR`): `template`(기본, CaseFacts 값으로 만든 문장 + 값 주소) · `stored`(`WHITEEYE_REVIEW_STORE/<case_id>.json`, 하위 에이전트 생성 결과). 유료 LLM API는 부르지 않습니다.
 - 검증기는 AI 저장소 `feat/review-validator` 사본(`whiteeye_be/vendor/review_validator`, 출처 커밋은 SOURCE.md)입니다.
+- 법령 인용 검증(`WHITEEYE_LAWS_PATH`): 법령 조각 파일 `laws.jsonl`(가공 데이터, 저장소 밖 · 팀 드라이브) 경로를 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)의 조 · 인용문을 원문과 대조합니다. 주지 않으면 조각 ID를 모르는 문서(`CITATION_UNKNOWN_DOC`)로 보고 숨깁니다. 그래서 `stored`는 이 경로가 없거나 파일이 없으면 **서버가 시작하지 않습니다**. `template`은 인용이 없어 없어도 됩니다.
+- `kb_version`: 검증에 쓴 법령 조각 버전(`laws-<SHA-256 앞 12자리>`, 생성 쪽 `generator.kb_version`과 같은 값). 법령 파일 없이 검증했으면 `null`. 보고서 `5_suspicion_basis.ai_generator.kb_version`에도 남깁니다.
 - `status`: `ready`(오류 없음, 경고만 있을 수 있음) · `blocked`(오류 문장이 있음 — `ai_assist`에서 빼고 `sentences`에 이유 코드를 남김. 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾸고 `facts_replaced_by_template: true`) · `failed`(형식 · 권고 값 오류, `ai_assist: null`). 화면: `blocked`면 실패 문장 숨김 + 경고, `failed`면 재시도 버튼.
 - `POST` · `GET`의 `sentences`에서 검증 실패 문장은 `{"where":"facts[4]","codes":["UNBOUND_NUMBER"]}`처럼 위치와 오류 코드만 제공합니다. 전체 결과가 `failed`이면 모든 문장의 원문을 숨깁니다. 검증 실패 위치의 진단 메시지는 고정 안내 문구로 응답하고, 기존에 저장된 결과에도 같은 규칙을 적용합니다.
 - 결과는 쌓아 두고(덮어쓰지 않음) `GET`은 가장 최근 것을 돌려줍니다. 보고서 1판을 만들 때 최근 결과가 있으면 검증을 통과한 문장 · 인용 · 검증 결과를 씁니다(`5_suspicion_basis.ai_recommendation`은 담당자 의견과 다른 칸).
@@ -215,4 +217,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.3.1 | 2026-12-10 | 이성진 | 보고서 `PUT`: `base_version` 필수, `narrative` 대신 `reviewer_narrative` + `edit_reason`, `validation_state` 추가(양대천 #23 리뷰) |
 | v2.4 | 2026-12-10 | 이성진 | `POST · GET /api/transactions/{tx_id}/review-assist` 추가(심사 의견 생성 template · stored + AI 검증기). 보고서 1판이 검증 통과 문장을 씀. 기존 경로 · 키 변화 없음 |
 | v2.5 | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
-| **v2.5.1** | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
+| v2.5.1 | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
+| **v2.6** | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
