@@ -1,4 +1,4 @@
-# API 계약 v2.5.1 (2026-12-10)
+# API 계약 v3.0 (2026-12-10)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -45,7 +45,7 @@
 | `rank` | 그날 순위. 잠정 목록에서는 지금까지 처리된 거래 중 순위, 마감 후에는 `rank_in_day` |
 | 관련 거래 응답 | 점수 파일에 없는 거래는 `score: null`입니다. `related[].row.rank`는 항상 `null`이며 관련 거래의 표시 순서는 `related[].rank`를 사용합니다. |
 | `rule_hits` | 걸린 모의 규칙과 사유. 없으면 `[]`. 모의 규칙은 은행의 실제 규칙이 아님 |
-| `criteria` | 심사 기준 ①~④ 중 해당하는 번호(거래 시각 이전 24시간만 봄) |
+| `criteria` | 심사 기준 ①~⑤ 중 해당하는 번호(①·②·③·⑤는 기준 분 이전 24시간, ④는 전체 이전 이력이며 판단 불가는 제외) |
 | `cluster_id` | 관측 연결 묶음. 마감 전에는 `null` |
 | `review` | 가장 최근 담당자 의견. 없으면 `null` |
 
@@ -122,9 +122,13 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 형식은 공통 연동 명세 §2와 `schemas/case_facts.schema.json`을 따릅니다([예시](mock/case_facts.json)). 숫자는 모두 서버가 계산하고, LLM은 계산하지 않습니다.
 
 - `as_of`는 지금 `visible_until`입니다. 이 시각 뒤 거래는 `related` · 근거 · 집계 어디에도 넣지 않습니다.
-- `criteria`: 서빙 파일의 심사 기준 ①~④와 같은 판정(`criteria_version: "be-v2.1-c1to4"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. ⑤와 경계 조건(같은 분 제외 · USD 환산 · 이력 3건 미만 판단 불가)은 합의 전이라 아직 반영하지 않습니다.
+- `criteria`: 서빙 파일의 심사 기준 ①~⑤와 같은 판정(`criteria_version: "be-v3-c1to5"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. 경계 조건(2026-12-10 합의):
+  - 24시간 창은 `[tx_time − 24h, tx_time이 든 분의 시작)` — 같은 분 거래는 앞뒤를 알 수 없어 뺍니다(③ 연쇄 · ④ 이력도 같음)
+  - ② 입금 후 송금: `{recv_usd_24h, amount_usd, recv_ratio}` — USD 환산값으로 비교
+  - ④ 금액 급증: `{n_prior_sends, prior_median_usd, usd_to_median_ratio}`. 자기 이체와 환산값 없는 이전 송금을 제외하고, 환산된 이력이 3건 미만이거나 이번 송금을 환산할 수 없으면 `met: null`(판단 불가)
+  - ⑤ 여러 계좌에서 모임: `{n_senders_to_receiver}` — 받는 계좌로 24시간 안에 송금한 서로 다른 계좌 수(이번 보내는 계좌 포함) ≥ 3, 근거는 그 입금 거래들
 - `related`: 관련 거래 상위 10건(`/related`와 같은 범위) + ③ 연쇄 이동 근거 거래(`method: "criterion_chain"`, 범위 밖이어도 넣음). 기준 거래 뒤 거래는 `after_target: true`이고 심사 근거로 쓰지 않습니다. `direction`은 기준 계좌로 들어오면 `in`, 기준 계좌에서 나가면 `out`, 2단계 연결은 기준 거래보다 앞서면 `in`입니다.
-- `aggregates`: 보내는 계좌의 송금 · 입금, 받는 계좌의 입금 건수와 USD 합계. 창은 기준 ①·②와 같은 `[tx_time − 24h, tx_time]`이고 기준 거래 자신은 뺍니다.
+- `aggregates`: 보내는 계좌의 송금 · 입금, 받는 계좌의 입금 건수와 USD 합계. 창은 기준 ①·②와 같은 `[tx_time − 24h, tx_time이 든 분의 시작)`이고 기준 거래 자신은 뺍니다.
 - `unknowns`: 데이터에 없어 확인할 수 없는 것(데이터 시작 시각 이전 이력, 고객 정보 등).
 
 ### ReviewAssist — AI 심사 의견 (검증 후)
@@ -215,4 +219,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.3.1 | 2026-12-10 | 이성진 | 보고서 `PUT`: `base_version` 필수, `narrative` 대신 `reviewer_narrative` + `edit_reason`, `validation_state` 추가(양대천 #23 리뷰) |
 | v2.4 | 2026-12-10 | 이성진 | `POST · GET /api/transactions/{tx_id}/review-assist` 추가(심사 의견 생성 template · stored + AI 검증기). 보고서 1판이 검증 통과 문장을 씀. 기존 경로 · 키 변화 없음 |
 | v2.5 | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
-| **v2.5.1** | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
+| v2.5.1 | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
+| **v3.0** | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
