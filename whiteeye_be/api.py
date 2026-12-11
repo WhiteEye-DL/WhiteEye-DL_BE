@@ -26,7 +26,7 @@ from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
 from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
-from .review_assist import AssistStore, assist, make_generator, public_assist
+from .review_assist import AssistStore, assist, load_law_kb, make_generator, public_assist
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
@@ -53,6 +53,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     """bus가 없으면 KafkaBus(settings.kafka). 테스트는 MemoryBus를 넣고 소비자 · 틱을 끈 뒤 직접 비운다."""
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.generator = make_generator(settings.review_generator, settings.review_store)
+        app.state.law_kb = load_law_kb(settings.laws_path, app.state.generator.mode)
         serving = load_serving(settings.data_dir)
         index = RelatedIndex(serving.txns)
         app.state.serving = serving
@@ -62,7 +64,6 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         app.state.store = ReviewStore(settings.db_path)
         app.state.reports = ReportStore(settings.db_path)
         app.state.assists = AssistStore(settings.db_path)
-        app.state.generator = make_generator(settings.review_generator, settings.review_store)
         compliance = ComplianceCollector(app.state.store)
         app.state.metrics.registry.register(compliance)
         app.state.clients = set()
@@ -315,7 +316,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     @app.post("/api/transactions/{tx_id}/review-assist")
     def make_review_assist(tx_id: str):
         facts = facts_at_cut(tx_id)
-        out = assist(facts, app.state.generator)
+        out = assist(facts, app.state.generator, law_kb=app.state.law_kb)
         if out["status"] == "failed" and out.get("reason") == "생성 결과 없음":
             raise HTTPException(503, f"심사 의견을 만들 수 없습니다(생성 방식: {app.state.generator.mode})")
         app.state.assists.add(tx_id, out)

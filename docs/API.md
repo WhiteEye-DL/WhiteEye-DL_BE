@@ -1,4 +1,4 @@
-# API 계약 v3.0 (2026-12-10)
+# API 계약 v3.1 (2026-12-11)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -146,6 +146,8 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 - 생성 방식(`WHITEEYE_REVIEW_GENERATOR`): `template`(기본, CaseFacts 값으로 만든 문장 + 값 주소) · `stored`(`WHITEEYE_REVIEW_STORE/<case_id>.json`, 하위 에이전트 생성 결과). 유료 LLM API는 부르지 않습니다.
 - 검증기는 AI 저장소 `feat/review-validator` 사본(`whiteeye_be/vendor/review_validator`, 출처 커밋은 SOURCE.md)입니다.
+- `WHITEEYE_LAWS_PATH`에 설정한 법령 조각 파일을 API 시작 때 읽어 국내 법령 조각 ID·조항·인용문을 대조합니다. `stored` 모드는 설정이 없으면 시작하지 않습니다. 설정한 파일을 읽을 수 없어도 시작하지 않습니다.
+- 법령 파일을 사용하면 `validation.kb_version`에 `laws-<SHA-256 앞 12자리>`를 기록합니다. 생성 당시의 `ai_assist.generator.kb_version`은 원본 값을 보존합니다. 분석 의견을 반영해 모의 보고서 1판을 만들면 보고서의 `validation.kb_version`에도 같은 검증 판본이 남습니다.
 - `status`: `ready`(오류 없음, 경고만 있을 수 있음) · `blocked`(오류 문장이 있음 — `ai_assist`에서 빼고 `sentences`에 이유 코드를 남김. 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾸고 `facts_replaced_by_template: true`) · `failed`(형식 · 권고 값 오류, `ai_assist: null`). 화면: `blocked`면 실패 문장 숨김 + 경고, `failed`면 재시도 버튼.
 - `POST` · `GET`의 `sentences`에서 검증 실패 문장은 `{"where":"facts[4]","codes":["UNBOUND_NUMBER"]}`처럼 위치와 오류 코드만 제공합니다. 전체 결과가 `failed`이면 모든 문장의 원문을 숨깁니다. 검증 실패 위치의 진단 메시지는 고정 안내 문구로 응답하고, 기존에 저장된 결과에도 같은 규칙을 적용합니다.
 - 결과는 쌓아 두고(덮어쓰지 않음) `GET`은 가장 최근 것을 돌려줍니다. 보고서 1판을 만들 때 최근 결과가 있으면 검증을 통과한 문장 · 인용 · 검증 결과를 씁니다(`5_suspicion_basis.ai_recommendation`은 담당자 의견과 다른 칸).
@@ -220,4 +222,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.4 | 2026-12-10 | 이성진 | `POST · GET /api/transactions/{tx_id}/review-assist` 추가(심사 의견 생성 template · stored + AI 검증기). 보고서 1판이 검증 통과 문장을 씀. 기존 경로 · 키 변화 없음 |
 | v2.5 | 2026-12-10 | 이성진 | 심사 의견 생성·조회에서 숨긴 문장은 위치와 오류 코드만 제공하고, 보고서와 같은 공개 진단 규칙을 적용 |
 | v2.5.1 | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
-| **v3.0** | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
+| v3.0 | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
+| **v3.1** | 2026-12-11 | 이성진 | 국내 법령 조각 원문 검증 연결. `stored` 모드에서 법령 파일 설정 필수, `validation.kb_version`에 검증 판본 기록 |

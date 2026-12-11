@@ -45,7 +45,7 @@ flowchart LR
 
 ## 🔌 API
 
-**FE 연동 기준은 [`docs/API.md` v2.3.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
+**FE 연동 기준은 [`docs/API.md` v3.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -109,6 +109,18 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 ```
 
 테스트는 별도 터미널에서 가상 환경을 활성화한 뒤 `python -m pytest -q`로 실행해요. Kafka가 켜져 있으면 통합 테스트도 실행돼요. 다른 브로커 주소를 사용하거나 연결 실패를 검사 실패로 처리하려면 `WHITEEYE_TEST_KAFKA`를 설정하고 `python -m pytest -q -m kafka`를 실행해요.
+
+### 저장된 분석 의견으로 법령 인용 확인
+
+팀 공유본 [`laws.jsonl`](https://w1796618057-o2g355377.slack.com/archives/C0CPWN88VD3/p1796789146582719)을 저장소 밖 또는 Git이 무시하는 `data/`에 두세요. 분석 의견은 `<case_id>.json`으로 저장하세요. API를 시작할 때 아래 환경 변수를 설정하면 저장된 의견의 인용을 법령 조각 원문과 대조해요.
+
+| 변수 | 설정값 |
+|---|---|
+| `WHITEEYE_REVIEW_GENERATOR` | `stored` |
+| `WHITEEYE_REVIEW_STORE` | 분석 의견 JSON 폴더 |
+| `WHITEEYE_LAWS_PATH` | `laws.jsonl` 파일 경로 |
+
+Compose로 실행할 때는 파일을 API의 기존 `/data` 볼륨에 놓고 컨테이너 안의 경로를 설정하세요. 법령 파일을 교체하면 API를 다시 시작하세요. 기본 `template` 모드는 법령 파일 없이 시작할 수 있어요.
 
 ## 🗄️ 데이터
 

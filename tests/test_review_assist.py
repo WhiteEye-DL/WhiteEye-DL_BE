@@ -1,4 +1,5 @@
 """RAG 심사 의견 생성 · 검증 연결 (공통 연동 명세 §3 · §5, 계획 5단계)."""
+import hashlib
 import json
 
 import pytest
@@ -90,6 +91,7 @@ def test_review_assist_api_roundtrip(client):
     assert res.status_code == 200
     body = res.json()
     assert set(body) >= {"status", "ai_assist", "validation", "generated_at", "as_of"}
+    assert "kb_version" not in body["validation"]
     assert body["as_of"] == client.get(f"/api/transactions/{tx}/case-facts").json()["as_of"]
     assert client.get(f"/api/transactions/{tx}/review-assist").json() == body
     # AI 권고는 담당자 의견으로 저장되지 않는다
@@ -103,9 +105,81 @@ def test_review_assist_for_unseen_is_404(client, served):
     assert client.post(f"/api/transactions/{late['tx_id']}/review-assist").status_code == 404
 
 
+def _law_file(tmp_path):
+    chunk = {
+        "id": "FTRA_Act-제4조-1", "law": "검증용 가상 조각", "no": "시험용",
+        "effective": "2026-01-01", "article": "제4조", "title": "시험용",
+        "part": 1, "parts": 1, "text": "거래 검토 근거를 기록한다.",
+    }
+    path = tmp_path / "laws.jsonl"
+    path.write_text(json.dumps(chunk, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path, chunk
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({}, None),
+    ({"doc_id": "FTRA_Act-제4조-99"}, "CITATION_UNKNOWN_DOC"),
+    ({"quote": "원문에 없는 인용입니다."}, "CITATION_QUOTE_MISMATCH"),
+])
+def test_review_assist_validates_stored_law_citations(serve_dir, tmp_path, monkeypatch, change, error):
+    laws, chunk = _law_file(tmp_path)
+    monkeypatch.setenv("WHITEEYE_REVIEW_GENERATOR", "stored")
+    monkeypatch.setenv("WHITEEYE_REVIEW_STORE", str(tmp_path))
+    monkeypatch.setenv("WHITEEYE_LAWS_PATH", str(laws))
+    monkeypatch.setenv("WHITEEYE_DATA_DIR", str(serve_dir))
+    monkeypatch.setenv("WHITEEYE_DB_PATH", str(tmp_path / "reviews.sqlite"))
+    monkeypatch.setenv("WHITEEYE_K", str(K))
+    settings = Settings.from_env()
+    app = create_app(settings, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+
+    with TestClient(app) as c:
+        tx = _first(c)
+        facts = c.get(f"/api/transactions/{tx}/case-facts").json()
+        opinion = template_opinion(facts)
+        opinion["generator"].update(mode="subagent", kb_version="laws-original")
+        citation = {"doc_id": chunk["id"], "article": chunk["article"], "quote": chunk["text"],
+                    "purpose": "검토 참고", **change}
+        opinion["citations"] = [citation]
+        (tmp_path / f"{facts['case_id']}.json").write_text(json.dumps(opinion), encoding="utf-8")
+
+        path = f"/api/transactions/{tx}/review-assist"
+        posted = c.post(path)
+        assert posted.status_code == 200
+        body = posted.json()
+        assert body["status"] == ("blocked" if error else "ready")
+        assert body["validation"]["kb_version"] == "laws-" + hashlib.sha256(laws.read_bytes()).hexdigest()[:12]
+        assert body["ai_assist"]["generator"]["kb_version"] == "laws-original"
+        assert body["ai_assist"]["citations"] == ([] if error else [citation])
+        if error:
+            assert {"where": "citations[0]", "codes": [error]} in body["sentences"]
+            assert next(iter(change.values())) not in posted.text
+        assert c.get(path).json() == body
+
+        c.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "거래 확인"})
+        report = c.post("/api/reports", json={"tx_id": tx})
+        assert report.status_code == 201
+        assert report.json()["validation"] == body["validation"]
+        assert report.json()["citations"] == body["ai_assist"]["citations"]
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_stored_requires_readable_laws_at_startup(serve_dir, tmp_path, monkeypatch, configured):
+    monkeypatch.setenv("WHITEEYE_REVIEW_GENERATOR", "stored")
+    monkeypatch.setenv("WHITEEYE_DATA_DIR", str(serve_dir))
+    monkeypatch.setenv("WHITEEYE_DB_PATH", str(tmp_path / "reviews.sqlite"))
+    monkeypatch.delenv("WHITEEYE_LAWS_PATH", raising=False)
+    if configured:
+        monkeypatch.setenv("WHITEEYE_LAWS_PATH", str(tmp_path / "missing.jsonl"))
+    app = create_app(Settings.from_env(), bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with pytest.raises(ValueError, match="WHITEEYE_LAWS_PATH"):
+        with TestClient(app):
+            pass
+
+
 def test_stored_generator_without_file_is_503(serve_dir, tmp_path):
+    laws, _ = _law_file(tmp_path)
     s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite",
-                 review_generator="stored", review_store=tmp_path / "opinions")
+                 review_generator="stored", review_store=tmp_path / "opinions", laws_path=laws)
     app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
     with TestClient(app) as c:
         tx = _first(c)

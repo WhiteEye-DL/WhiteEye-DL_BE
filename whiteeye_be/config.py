@@ -27,8 +27,11 @@ class Settings:
     review_generator: str = "template"            # template · stored (유료 API 없음, D-F2)
     review_store: Path = field(default_factory=lambda: Path("data/review_opinions"))
 
+    laws_path: Path | None = None
+
     @classmethod
     def from_env(cls) -> "Settings":
+        laws_path = os.environ.get("WHITEEYE_LAWS_PATH")
         return cls(
             k=int(os.environ.get("WHITEEYE_K", 500)),
             data_dir=Path(os.environ.get("WHITEEYE_DATA_DIR", "data/serve")),
@@ -38,4 +41,5 @@ class Settings:
             scorer_in_app=os.environ.get("WHITEEYE_SCORER_IN_APP", "0") == "1",
             review_generator=os.environ.get("WHITEEYE_REVIEW_GENERATOR", "template"),
             review_store=Path(os.environ.get("WHITEEYE_REVIEW_STORE", "data/review_opinions")),
+            laws_path=Path(laws_path) if laws_path else None,
         )

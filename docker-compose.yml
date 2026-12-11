@@ -72,6 +72,11 @@ services:
 
   api:
     <<: *be
+    environment:
+      <<: *be-env
+      WHITEEYE_REVIEW_GENERATOR: ${WHITEEYE_REVIEW_GENERATOR:-template}
+      WHITEEYE_REVIEW_STORE: ${WHITEEYE_REVIEW_STORE:-/data/review_opinions}
+      WHITEEYE_LAWS_PATH: ${WHITEEYE_LAWS_PATH:-}
     ports:
       - "8000:8000"
     depends_on:

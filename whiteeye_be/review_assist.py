@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from .vendor.review_validator import CaseFacts as VCaseFacts
-from .vendor.review_validator import annotate_opinion, validate_opinion
+from .vendor.review_validator import LawChunk, annotate_opinion, kb_version, load_laws, validate_opinion
 
 PROMPT_VERSION = "template-v1"
 CHECKS = ["거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
@@ -126,12 +127,40 @@ class StoredGenerator:
         return json.loads(p.read_text(encoding="utf-8"))
 
 
-def _validation(res) -> dict[str, Any]:
-    return {"ok": res.ok, "issues": [{"code": i.code, "where": i.where, "message": i.message,
-                                      "severity": i.severity} for i in res.issues]}
+@dataclass(frozen=True)
+class LawKnowledgeBase:
+    chunks: dict[str, LawChunk]
+    version: str
 
 
-def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None) -> dict:
+def load_law_kb(path: Path | None, mode: str) -> LawKnowledgeBase | None:
+    if path is None:
+        if mode == "stored":
+            raise ValueError("stored 모드에는 WHITEEYE_LAWS_PATH(laws.jsonl 경로)가 필요합니다.")
+        return None
+
+    try:
+        version = kb_version(path)
+        chunks = load_laws(path)
+        if not chunks:
+            raise ValueError("법령 조각이 없습니다.")
+        if version != kb_version(path):
+            raise ValueError("읽는 도중 파일이 바뀌었습니다.")
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError(f"WHITEEYE_LAWS_PATH의 법령 파일을 읽을 수 없습니다({path}): {exc}") from exc
+    return LawKnowledgeBase(chunks, version)
+
+
+def _validation(res, law_kb: LawKnowledgeBase | None) -> dict[str, Any]:
+    result = {"ok": res.ok, "issues": [{"code": i.code, "where": i.where, "message": i.message,
+                                       "severity": i.severity} for i in res.issues]}
+    if law_kb is not None:
+        result["kb_version"] = law_kb.version
+    return result
+
+
+def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None,
+           *, law_kb: LawKnowledgeBase | None = None) -> dict:
     """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of}.
 
     status: ready(error 없음) · blocked(error 문장 있음 — 그 문장은 ai_assist에서 빼고 sentences에 이유를 남김) ·
@@ -143,11 +172,12 @@ def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None 
         return {**base, "status": "failed", "ai_assist": None, "validation": None, "sentences": [],
                 "reason": "생성 결과 없음"}
     facts = VCaseFacts.from_dict(case_facts)
-    res = validate_opinion(op, facts)
+    res = validate_opinion(op, facts, laws=law_kb.chunks if law_kb is not None else None)
+    validation = _validation(res, law_kb)
     sentences = annotate_opinion(op, res)
     if any(i.where in ("case_id", "ai_recommendation", "opinion") or i.code.startswith("SCHEMA")
            for i in res.issues if i.severity == "error"):
-        return {**base, "status": "failed", "ai_assist": None, "validation": _validation(res),
+        return {**base, "status": "failed", "ai_assist": None, "validation": validation,
                 "sentences": sentences, "reason": "형식 · 권고 오류"}
     blocked = {s["where"] for s in sentences if s["status"] == "blocked"}
     shown = {k: v for k, v in op.items()}
@@ -158,7 +188,7 @@ def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None 
         shown["facts"] = _template_facts(case_facts)   # 사실 문장이 전부 실패 → CaseFacts 템플릿 문장
         replaced = True
     return {**base, "status": "blocked" if blocked else "ready", "ai_assist": shown,
-            "validation": _validation(res), "sentences": sentences, "facts_replaced_by_template": replaced}
+            "validation": validation, "sentences": sentences, "facts_replaced_by_template": replaced}
 
 
 def public_assist(result: dict) -> dict:
