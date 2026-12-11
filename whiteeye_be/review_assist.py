@@ -5,18 +5,21 @@
 - stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`에서 읽는다(이재혁 생성 시험 결과).
 
 검증은 AI 저장소 `feat/review-validator`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
+법령 조각 파일(`laws.jsonl`, 저장소 밖)을 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)을 원문과 대조한다.
+주지 않으면 조각 ID를 모르는 문서로 보고 막는다 — 그래서 stored 방식은 서버 시작 때 이 파일을 요구한다.
 검증 실패(`severity=error`) 문장은 화면 · 보고서에 내보내지 않고, 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾼다.
 """
 from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from .vendor.review_validator import CaseFacts as VCaseFacts
-from .vendor.review_validator import annotate_opinion, validate_opinion
+from .vendor.review_validator import LawChunk, annotate_opinion, kb_version, load_laws, validate_opinion
 
 PROMPT_VERSION = "template-v1"
 CHECKS = ["거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
@@ -126,24 +129,41 @@ class StoredGenerator:
         return json.loads(p.read_text(encoding="utf-8"))
 
 
+@dataclass(frozen=True)
+class LawKB:
+    """법령 조각(laws.jsonl)과 그 버전(`laws-<SHA-256 앞 12자리>`, 생성 쪽 `generator.kb_version`과 같은 값)."""
+    chunks: dict[str, LawChunk]
+    version: str
+
+
+def load_law_kb(path: Path) -> LawKB:
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError(f"법령 조각 파일(laws.jsonl)이 없습니다: {path} — WHITEEYE_LAWS_PATH를 확인하세요")
+    return LawKB(load_laws(path), kb_version(path))
+
+
 def _validation(res) -> dict[str, Any]:
     return {"ok": res.ok, "issues": [{"code": i.code, "where": i.where, "message": i.message,
                                       "severity": i.severity} for i in res.issues]}
 
 
-def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None) -> dict:
-    """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of}.
+def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None,
+           laws: LawKB | None = None) -> dict:
+    """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of, kb_version}.
+    kb_version은 검증에 쓴 법령 조각 버전(laws 없이 검증했으면 None).
 
     status: ready(error 없음) · blocked(error 문장 있음 — 그 문장은 ai_assist에서 빼고 sentences에 이유를 남김) ·
     failed(생성 결과 없음 · 형식 오류)."""
     now = datetime.now().isoformat(timespec="seconds")
-    base = {"generated_at": now, "as_of": case_facts["as_of"], "mode": generator.mode}
+    base = {"generated_at": now, "as_of": case_facts["as_of"], "mode": generator.mode,
+            "kb_version": laws.version if laws else None}
     op = generator.generate(case_facts, retrieved or [])
     if op is None:
         return {**base, "status": "failed", "ai_assist": None, "validation": None, "sentences": [],
                 "reason": "생성 결과 없음"}
     facts = VCaseFacts.from_dict(case_facts)
-    res = validate_opinion(op, facts)
+    res = validate_opinion(op, facts, laws=laws.chunks if laws else None)
     sentences = annotate_opinion(op, res)
     if any(i.where in ("case_id", "ai_recommendation", "opinion") or i.code.startswith("SCHEMA")
            for i in res.issues if i.severity == "error"):
@@ -189,6 +209,16 @@ def make_generator(mode: str, store: Path) -> Generator:
     if mode == "stored":
         return StoredGenerator(store)
     raise ValueError(f"알 수 없는 생성 방식 {mode!r} (template · stored)")
+
+
+def law_kb_for(mode: str, laws_path: Path | None) -> LawKB | None:
+    """서버 시작 때 부른다. stored(RAG 결과)는 법령을 조각 ID로 인용하므로 laws 없이 돌리면 인용이 전부 숨겨진다 —
+    조용히 숨기지 않고 시작을 멈춘다. template은 인용이 없어 laws가 없어도 된다."""
+    if laws_path is None:
+        if mode == "stored":
+            raise RuntimeError("stored 생성 방식은 법령 조각 파일이 필요합니다 — WHITEEYE_LAWS_PATH에 laws.jsonl 경로를 설정하세요")
+        return None
+    return load_law_kb(laws_path)
 
 
 class AssistStore:
