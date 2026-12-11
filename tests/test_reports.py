@@ -188,3 +188,44 @@ def test_generated_narrative_is_read_only(client):
                                                  "edit_reason": "관련 거래 설명", "base_version": 1}).json()
     assert v2["sections"]["5_suspicion_basis"]["narrative"] == generated
     assert v2["validation_state"] == "needs_revalidation"   # 사람이 고친 글은 검증기를 거치지 않았다
+
+
+# ---- 의견 작성자도 보고서 검토자가 될 수 없다 (FE #14 규칙과 맞춤, 업무규정 제82조 제2항) ----
+def test_opinion_author_is_stored_and_carried_to_report(client):
+    close_day(client)
+    tx = client.get(f"/api/days/{DAY}/queue").json()["items"][0]["tx_id"]
+    saved = client.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "확인 필요",
+                                              "by": "  담당자A "}).json()
+    assert saved["by"] == "담당자A"
+    assert client.get(f"/api/reviews/{tx}/history").json()[-1]["by"] == "담당자A"
+    r = client.post("/api/reports", json={"tx_id": tx}).json()
+    assert r["sections"]["5_suspicion_basis"]["reviewer_opinion"]["by"] == "담당자A"
+    _validator().validate(r)
+
+
+def test_opinion_author_cannot_review_report(client):
+    close_day(client)
+    tx = client.get(f"/api/days/{DAY}/queue").json()["items"][0]["tx_id"]
+    client.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "확인 필요", "by": "담당자A"})
+    rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
+    res = client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "담당자A",
+                                                    "status": "reviewed", "base_version": 1})
+    assert res.status_code == 422 and "제82조" in res.json()["detail"]
+    assert client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "책임자B",
+                                                   "status": "reviewed", "base_version": 1}).status_code == 200
+
+
+def test_opinion_without_author_still_works(client):
+    """작성자를 안 보내는 기존 호출은 그대로 받는다(by는 null). 그때는 보고서 작성자만으로 검사한다."""
+    tx = _reviewed_tx(client)
+    assert client.get(f"/api/reviews/{tx}/history").json()[-1]["by"] is None
+    rid = client.post("/api/reports", json={"tx_id": tx}).json()["report_id"]
+    assert client.put(f"/api/reports/{rid}", json={"author": "담당자C", "reviewer": "책임자B",
+                                                   "status": "reviewed", "base_version": 1}).status_code == 200
+
+
+def test_blank_opinion_author_is_422(client):
+    close_day(client)
+    tx = client.get(f"/api/days/{DAY}/queue").json()["items"][0]["tx_id"]
+    res = client.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "확인", "by": "   "})
+    assert res.status_code == 422
