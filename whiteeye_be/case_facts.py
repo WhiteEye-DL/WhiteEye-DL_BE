@@ -2,9 +2,8 @@
 
 RAG는 이 값과 검색한 법령만 보고 문장을 쓴다. LLM은 계산하지 않는다.
 
-- 심사 기준은 지금 서빙 파일과 같은 ①~④ 구현(`CriteriaIndex`)을 그대로 쓴다.
-  ⑤ 추가와 경계 조건(같은 분 제외 · USD 환산 · 이력 3건 미만 판단 불가)은 합의 전이라 반영하지 않고,
-  `CRITERIA_VERSION`으로 구분한다.
+- 심사 기준은 서빙 파일과 같은 ①~⑤ 구현(`CriteriaIndex`)을 그대로 쓴다. 경계 조건(같은 분 제외 · ② USD 환산 ·
+  ④ 이력 3건 미만 판단 불가)은 2026-12-10 합의대로 넣었고, `CRITERIA_VERSION`으로 구분한다.
 - `as_of`(= visible_until) 이후 거래는 어디에도 넣지 않는다. 관련 거래 중 기준 거래 뒤 · as_of 이전
   거래는 `after_target: true`로 표시하고, 심사 기준 근거로 쓰지 않는다.
 """
@@ -15,15 +14,15 @@ import pandas as pd
 
 from .config import Settings
 from .contracts import SERVE_TXN_COLUMNS
-from .criteria import WINDOW, CriteriaIndex
+from .criteria import MIN_PRIOR_SENDS, WINDOW, CriteriaIndex
 from .related import NotVisible, RelatedIndex, relation_label
 
-CRITERIA_VERSION = "be-v2.1-c1to4"
+CRITERIA_VERSION = "be-v3-c1to5"
 
 _ISO = "%Y-%m-%dT%H:%M:%S"
 _ALWAYS_UNKNOWN = [
     "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
-    "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+    "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
 ]
 
 
@@ -51,7 +50,6 @@ class CaseFactsIndex:
         self.data_start = pd.Timestamp(txns["timestamp"].min())
         # CriteriaIndex 행 번호는 입력 순서 위치이므로 같은 순서의 배열로 바로 읽는다
         self._usd = txns["amount_usd"].to_numpy(dtype=float)
-        self._recv_cur = txns["receiving_currency"].to_numpy()
 
     def _tx(self, tx_id: str) -> dict:
         t = self.txns.loc[tx_id]
@@ -126,7 +124,7 @@ class CaseFactsIndex:
         return out
 
     def _aggregates(self, tx_id, anchor, tx_time) -> dict:
-        """심사 기준 ①·②와 같은 창 [tx_time − 24h, tx_time], 기준 거래 자신 제외."""
+        """심사 기준 ①·②와 같은 창 [tx_time − 24h, tx_time이 든 분의 시작), 기준 거래 자신 제외."""
         ix = self.criteria
         row = ix.row_of(tx_id)
         end = tx_time.value
@@ -146,12 +144,9 @@ class CaseFactsIndex:
         if tx_time - WINDOW < self.data_start:
             out.append(f"데이터가 {start}부터라 24시간 창 중 그 이전 구간은 확인할 수 없음")
         prior = next(c for c in explained if c["id"] == 4)["values"]["n_prior_sends"]
-        if prior == 0:
-            out.append(f"④ 금액 급증: {start} 이후 이전 송금이 없어 비교할 수 없음")
+        if prior < MIN_PRIOR_SENDS:
+            out.append(f"④ 금액 급증: {start} 이후 이전 송금이 {prior}건뿐이라 판단할 수 없음"
+                       f"({MIN_PRIOR_SENDS}건 이상 필요)")
         else:
             out.append(f"④ 금액 급증: 이전 송금 {prior}건({start} 이후)만 비교함")
-        received = next(c for c in explained if c["id"] == 2)["evidence_rows"]
-        currencies = {anchor["payment_currency"], *self._recv_cur[received]}
-        if len(currencies) > 1:
-            out.append("② 입금 후 송금: 받은 금액과 보낸 금액을 USD 환산 없이 원래 통화로 비교함")
         return out
