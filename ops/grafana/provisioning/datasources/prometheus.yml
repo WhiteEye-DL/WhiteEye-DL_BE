@@ -6,3 +6,8 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    jsonData:
+      # 틱 시간 그래프의 exemplar 점(trace_id)을 누르면 Tempo의 그 추적으로 (Task 6i)
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo

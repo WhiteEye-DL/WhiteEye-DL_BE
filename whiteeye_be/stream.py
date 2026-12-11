@@ -4,15 +4,19 @@
 - alerts: 점수 파일에 있는 거래만 {"kind":"alert", …점수 칸}, mark는 그대로
 - 메시지마다 "load"(재생을 load할 때마다 새 값)를 넣어 이전 재생의 늦은 메시지를 버린다
 - 정답 칸은 서빙 파일에 없으므로 메시지에도 없다
+- 추적(tracing.py, 켜져 있을 때만): mark에만 `traceparent` 헤더. 틱 하나 = 추적 하나
+  tick.publish(publish_window) → tick.score(run_scorer) → tick.apply · tick.broadcast(run_receiver)
 """
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Awaitable, Callable
 
 import numpy as np
 import pandas as pd
 
+from . import tracing
 from .bus import Bus
 from .contracts import FORBIDDEN_COLUMNS, SERVE_SCORE_COLUMNS, SERVE_TXN_COLUMNS, Serving
 
@@ -62,11 +66,18 @@ class Publisher:
 
 
 async def publish_window(bus: Bus, pub: Publisher, run_id: str, load: str, day: str,
-                         t_prev: pd.Timestamp, t: pd.Timestamp, seq: int) -> int:
+                         t_prev: pd.Timestamp, t: pd.Timestamp, seq: int,
+                         observe: Callable[[float], None] | None = None) -> int:
+    """창 하나를 보낸다. observe(걸린 초)는 tick.publish 스팬 안에서 불린다 — 지표 exemplar가 이 추적을 가리키게."""
+    t0 = time.perf_counter()
     msgs = pub.window(load, day, t_prev, t, seq)
-    topic = txn_topic(run_id)
-    for m in msgs:
-        await bus.send(topic, m.get("tx_id"), m)
+    mark, topic = msgs[-1], txn_topic(run_id)
+    with tracing.span("tick.publish", day=day, t=mark["t"], seq=seq, n_sent=mark["n_sent"]):
+        for m in msgs[:-1]:
+            await bus.send(topic, m.get("tx_id"), m)
+        await bus.send(topic, None, mark, headers=tracing.inject() or None)
+        if observe is not None:
+            observe(time.perf_counter() - t0)
     return len(msgs) - 1
 
 
@@ -86,16 +97,41 @@ def score_messages(msgs: list[dict], scores: dict[str, dict]) -> list[dict]:
 
 
 async def run_scorer(bus: Bus, scores: dict[str, dict], run_id: str, group: str = SCORER_GROUP) -> None:
+    """tick.score 스팬은 mark를 받을 때 만든다: 시작 = 이 묶음의 첫 거래를 받은 때, 끝 = mark를 넘긴 때."""
     out_topic = alerts_topic(run_id)
+    first_ns, n_in, n_out = None, 0, 0
     async for m in bus.consume(txn_topic(run_id), group):
-        for o in score_messages([m], scores):
-            await bus.send(out_topic, o.get("tx_id"), o)
+        headers = m.pop("_headers", None)
+        if m.get("kind") == "mark" and tracing.has_parent(headers):
+            with tracing.span("tick.score", parent=headers, start_time=first_ns, seq=m.get("seq"),
+                              n_in=n_in, n_out=n_out):
+                await bus.send(out_topic, None, m, headers=tracing.inject() or None)
+        else:
+            if m.get("kind") == "txn":
+                first_ns = first_ns or time.time_ns()
+                n_in += 1
+            for o in score_messages([m], scores):
+                n_out += o["kind"] == "alert"
+                await bus.send(out_topic, o.get("tx_id"), o)
+        if m.get("kind") == "mark":
+            first_ns, n_in, n_out = None, 0, 0
 
 
 async def run_receiver(bus: Bus, handle: Callable[[dict], list[str]], run_id: str,
                        on_mark: Callable[[list[str]], Awaitable[None]] | None = None) -> None:
-    """handle: engine.apply 또는 지표까지 다는 api의 handle"""
+    """handle: engine.apply 또는 지표까지 다는 api의 handle
+
+    추적 헤더가 달린 mark면 handle을 tick.apply, on_mark를 그 아래 tick.broadcast 스팬 안에서 부른다.
+    """
     async for m in bus.consume(alerts_topic(run_id), None):
+        headers = m.pop("_headers", None)
+        if m.get("kind") == "mark" and tracing.has_parent(headers):
+            with tracing.span("tick.apply", parent=headers, seq=m.get("seq")) as applied:
+                events = handle(m)
+            if on_mark is not None:
+                with tracing.span("tick.broadcast", parent=applied, seq=m.get("seq")):
+                    await on_mark(events)
+            continue
         events = handle(m)
         if m.get("kind") == "mark" and on_mark is not None:
             await on_mark(events)

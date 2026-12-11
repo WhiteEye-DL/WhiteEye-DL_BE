@@ -1,11 +1,13 @@
 # 한 줄 실행: docker compose up -d   (화면(fe)은 Task 7에서 붙는다 — docs/운영_설계.md)
-# API :8000 · Grafana :3000 · Prometheus :9090 · audit 지표 :9101
+# API :8000 · Grafana :3000 · Prometheus :9090 · audit 지표 :9101 (추적은 Grafana → Tempo 데이터 소스)
 x-be: &be
   build: .
   image: ghcr.io/whiteeye-dl/whiteeye-be:${WHITEEYE_TAG:-latest}
   environment: &be-env
     WHITEEYE_K: ${WHITEEYE_K:-20}          # 가짜 데이터는 하루 약 3천 건이라 20. 실제 데이터는 500
     WHITEEYE_RUN_ID: ${WHITEEYE_RUN_ID:-whiteeye}
+    WHITEEYE_TRACING: ${WHITEEYE_TRACING:-on}        # 틱 단위 추적 (Task 6i). 코드 기본값은 off — compose에서만 켬
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
   volumes:
     - whiteeye-data:/data
 
@@ -93,7 +95,8 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.16.0
-    command: ["--config.file=/ops/prometheus.yml", "--web.enable-lifecycle"]
+    command: ["--config.file=/ops/prometheus.yml", "--web.enable-lifecycle",
+              "--enable-feature=exemplar-storage"]   # 틱 시간 exemplar(trace_id) 저장 (Task 6i)
     volumes:
       - ./ops:/ops:ro
     ports:
@@ -115,11 +118,22 @@ services:
       - whiteeye-alerts:/alertmanager
     restart: unless-stopped
 
+  # 분산 추적 저장소 (Task 6i) — api · scorer가 OTLP/HTTP로 보냄, Grafana에서 조회
+  tempo:
+    image: grafana/tempo:3.1.2
+    command: ["-target=all", "-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./ops/tempo.yml:/etc/tempo.yml:ro
+      - whiteeye-tempo:/var/tempo
+    # 호스트 포트는 열지 않는다 — Grafana · api · scorer가 compose 망 안에서만 씀 (Windows는 3200이 예약 포트인 경우가 있음)
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:13.4.0
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"         # 로그인 없이 보기 전용
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"         # 보기 전용도 Explore 사용 — exemplar → 추적 링크용 (저장은 못 함, Task 6i)
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/whiteeye-ops.json
     volumes:
       - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -128,6 +142,7 @@ services:
       - "3000:3000"
     depends_on:
       prometheus: {condition: service_healthy}
+      tempo: {condition: service_started}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
       interval: 10s
@@ -136,3 +151,4 @@ services:
 volumes:
   whiteeye-data:
   whiteeye-alerts:
+  whiteeye-tempo:

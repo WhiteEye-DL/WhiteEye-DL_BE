@@ -3,20 +3,24 @@ import json
 import sys
 
 DS = {"type": "prometheus", "uid": "prometheus"}
+TEMPO = {"type": "tempo", "uid": "tempo"}
 pid = 0
 
 
-def target(expr, legend=""):
-    return {"datasource": DS, "expr": expr, "legendFormat": legend, "refId": chr(65 + target.n)}
+def target(expr, legend="", exemplar=False):
+    t = {"datasource": DS, "expr": expr, "legendFormat": legend, "refId": chr(65 + target.n)}
+    if exemplar:   # exemplar 점(trace_id)을 같이 그림 → 누르면 Tempo 추적 (Task 6i)
+        t["exemplar"] = True
+    return t
 
 
-def panel(kind, title, x, y, w, h, exprs, unit=None, thresholds=None, desc="", extra=None):
+def panel(kind, title, x, y, w, h, exprs, unit=None, thresholds=None, desc="", extra=None, exemplar=False):
     global pid
     pid += 1
     tgts = []
     for i, (e, lg) in enumerate(exprs):
         target.n = i
-        tgts.append(target(e, lg))
+        tgts.append(target(e, lg, exemplar))
     fc = {"defaults": {}, "overrides": []}
     if unit:
         fc["defaults"]["unit"] = unit
@@ -61,7 +65,8 @@ panels = [
           extra={"options": {"calculate": False, "yAxis": {"unit": "s"}}}),
     panel("timeseries", "단계별 틱 시간 p95", 12, 15, 12, 8,
           [("histogram_quantile(0.95, sum by (le, stage) (rate(whiteeye_tick_duration_seconds_bucket[1m])))", "{{stage}}")],
-          unit="s"),
+          unit="s", exemplar=True,
+          desc="점(exemplar)을 누르면 그 틱의 추적이 열린다: 보내기 → scorer → 반영 → 화면 전송 4구간 시간"),
     panel("timeseries", "처리 지연 (실제 초)", 0, 23, 24, 6,
           [("whiteeye_watermark_lag_seconds", "lag")], unit="s",
           thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 5}],
@@ -69,6 +74,14 @@ panels = [
                                               "thresholds": {"mode": "absolute", "steps": [
                                                   {"color": "green", "value": None}, {"color": "red", "value": 5}]}},
                                  "overrides": []}}),
+    {"id": 102, "type": "row", "title": "추적 — 틱 하나가 화면까지 가는 길", "gridPos": {"x": 0, "y": 29, "w": 24, "h": 1},
+     "collapsed": False},
+    {"id": 103, "type": "table", "title": "느린 틱 (추적, 50ms 넘은 것)", "datasource": TEMPO,
+     "description": "tick.publish에서 시작한 추적 중 전체가 50ms를 넘은 것. Trace ID를 누르면 4구간 시간이 보인다",
+     "gridPos": {"x": 0, "y": 30, "w": 24, "h": 9},
+     "targets": [{"datasource": TEMPO, "refId": "A", "queryType": "traceql", "limit": 20, "tableType": "traces",
+                  "query": '{ name = "tick.publish" } && { traceDuration > 50ms }'}],
+     "fieldConfig": {"defaults": {}, "overrides": []}},
 ]
 dash = {
     "uid": "whiteeye-ops", "title": "WhiteEye 운영", "tags": ["whiteeye"], "timezone": "browser",
