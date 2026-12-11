@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 from whiteeye_be.api import create_app
 from whiteeye_be.bus import MemoryBus
 from whiteeye_be.config import Settings
-from whiteeye_be.review_assist import StoredGenerator, TemplateGenerator, assist, template_opinion
+from whiteeye_be.review_assist import (LawKB, StoredGenerator, TemplateGenerator, assist, load_law_kb,
+                                       template_opinion)
+from whiteeye_be.vendor.review_validator import kb_version
 
 from .conftest import K
 from .test_api import DAY, close_day, pump
@@ -105,7 +107,7 @@ def test_review_assist_for_unseen_is_404(client, served):
 
 def test_stored_generator_without_file_is_503(serve_dir, tmp_path):
     s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite",
-                 review_generator="stored", review_store=tmp_path / "opinions")
+                 review_generator="stored", review_store=tmp_path / "opinions", laws_path=_laws_file(tmp_path))
     app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
     with TestClient(app) as c:
         tx = _first(c)
@@ -122,7 +124,7 @@ def test_report_uses_validated_assist(client):
     assert assisted["ai_assist"]["facts"][0]["text"] in narrative
     assert r["sections"]["5_suspicion_basis"]["ai_recommendation"] == "recommend_investigation"
     gen = r["sections"]["5_suspicion_basis"]["ai_generator"]
-    assert gen == {"mode": "template", "generated_at": assisted["generated_at"]}
+    assert gen == {"mode": "template", "generated_at": assisted["generated_at"], "kb_version": None}
     assert r["sections"]["5_suspicion_basis"]["reviewer_opinion"]["opinion"] == "investigate"
 
 
@@ -181,3 +183,89 @@ def test_vendored_validator_matches_source_record():
     assert rows and set(rows) == {p.name for p in d.glob("*.py")}
     for name, h in rows.items():
         assert hashlib.sha256((d / name).read_bytes()).hexdigest() == h, name
+
+
+# ---- 법령 조각(laws.jsonl) 인용 검증 (이재혁 확인 2026-12-11) ----
+LAW_ID = "FTRA_Act-제4조-1"
+LAW_TEXT = "금융회사등은 의심되는 합당한 근거가 있는 경우 지체 없이 그 사실을 금융정보분석원장에게 보고하여야 한다."
+
+
+def _laws_file(tmp_path):
+    p = tmp_path / "laws.jsonl"
+    row = {"id": LAW_ID, "law": "특정 금융거래정보의 보고 및 이용 등에 관한 법률", "no": "테스트", "effective": "2025-01-01",
+           "article": "제4조", "title": "불법재산 등으로 의심되는 거래의 보고 등", "part": 1, "parts": 1, "text": LAW_TEXT}
+    p.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    return p
+
+
+def _with_law_citation(facts, tmp_path):
+    op = template_opinion(facts)
+    op["citations"] = [{"doc_id": LAW_ID, "article": "제4조제1항", "purpose": "보고 절차",
+                        "quote": "지체 없이 그 사실을 금융정보분석원장에게 보고하여야 한다"}]
+    d = tmp_path / "opinions"
+    d.mkdir(exist_ok=True)
+    (d / f"{facts['case_id']}.json").write_text(json.dumps(op, ensure_ascii=False), encoding="utf-8")
+    return StoredGenerator(d)
+
+
+def test_law_chunk_citation_is_blocked_without_laws(facts, tmp_path):
+    """laws 없이 검증하면 조각 ID를 모르는 문서로 본다 — 고치기 전 동작(재현)."""
+    r = assist(facts, _with_law_citation(facts, tmp_path))
+    assert r["ai_assist"]["citations"] == []
+    assert any(i["code"] == "CITATION_UNKNOWN_DOC" for i in r["validation"]["issues"])
+    assert r["kb_version"] is None
+
+
+def test_law_chunk_citation_passes_with_laws(facts, tmp_path):
+    path = _laws_file(tmp_path)
+    laws = load_law_kb(path)
+    assert isinstance(laws, LawKB) and laws.version == kb_version(path)
+    r = assist(facts, _with_law_citation(facts, tmp_path), laws=laws)
+    assert [c["doc_id"] for c in r["ai_assist"]["citations"]] == [LAW_ID]
+    assert not [i for i in r["validation"]["issues"] if i["code"].startswith("CITATION")]
+    assert r["status"] == "ready" and r["kb_version"] == laws.version
+
+
+def test_wrong_law_quote_is_still_blocked_with_laws(facts, tmp_path):
+    gen = _with_law_citation(facts, tmp_path)
+    op = json.loads(next(gen.root.glob("*.json")).read_text(encoding="utf-8"))
+    op["citations"][0]["quote"] = "보고하지 아니할 수 있다"
+    next(gen.root.glob("*.json")).write_text(json.dumps(op, ensure_ascii=False), encoding="utf-8")
+    r = assist(facts, gen, laws=load_law_kb(_laws_file(tmp_path)))
+    assert r["status"] == "blocked" and r["ai_assist"]["citations"] == []
+    assert any(i["code"] == "CITATION_QUOTE_MISMATCH" for i in r["validation"]["issues"])
+
+
+def test_stored_mode_requires_laws_path_at_startup(serve_dir, tmp_path):
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite",
+                 review_generator="stored", review_store=tmp_path / "opinions")
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with pytest.raises(RuntimeError, match="WHITEEYE_LAWS_PATH"):
+        with TestClient(app):
+            pass
+
+
+def test_missing_laws_file_fails_at_startup(serve_dir, tmp_path):
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite", laws_path=tmp_path / "없음.jsonl")
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with pytest.raises(RuntimeError, match="laws"):
+        with TestClient(app):
+            pass
+
+
+def test_api_and_report_carry_kb_version(serve_dir, tmp_path):
+    path = _laws_file(tmp_path)
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite", review_generator="stored",
+                 review_store=tmp_path / "opinions", laws_path=path)
+    app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
+    with TestClient(app) as c:
+        tx = _first(c)
+        facts = c.get(f"/api/transactions/{tx}/case-facts").json()
+        _with_law_citation(facts, tmp_path)
+        body = c.post(f"/api/transactions/{tx}/review-assist").json()
+        assert body["kb_version"] == kb_version(path)
+        assert [x["doc_id"] for x in body["ai_assist"]["citations"]] == [LAW_ID]
+        c.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "확인 필요"})
+        r = c.post("/api/reports", json={"tx_id": tx}).json()
+        assert r["sections"]["5_suspicion_basis"]["ai_generator"]["kb_version"] == kb_version(path)
+        assert [x["doc_id"] for x in r["citations"]] == [LAW_ID]

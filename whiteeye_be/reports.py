@@ -140,7 +140,8 @@ def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) 
                 "reviewer_opinion": {k: review.get(k) for k in ("opinion", "reason", "created_at", "by")},
                 "ai_recommendation": ai["ai_recommendation"] if ai else None,
                 # 생성 방식 · 시각: 템플릿 · 저장본 · 실제 RAG 문장을 구분한다
-                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at")} if ai else None,
+                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at"),
+                                 "kb_version": assist.get("kb_version")} if ai else None,
                 "narrative": (_assist_narrative(ai) + " " + _reviewer_line(review)) if ai else _narrative(facts, review),  # 생성 서술(읽기 전용)
                 "reviewer_narrative": "",                  # 담당자가 덧붙이는 서술
             },
