@@ -1,3 +1,6 @@
+import random
+import time
+
 import pandas as pd
 from prometheus_client import generate_latest
 
@@ -51,3 +54,43 @@ def test_reconciler_sets_gauges():
     text = generate_latest(rc.registry).decode()
     assert 'whiteeye_reconcile_missing{run_id="r"} 2.0' in text
     assert 'whiteeye_reconcile_duplicate{run_id="r"} 0.0' in text
+
+
+def _busy_day(n):
+    return pd.DataFrame({"tx_id": [str(i) for i in range(n)], "day": DAY,
+                         "timestamp": pd.Timestamp(DAY) + pd.to_timedelta([i * 86_000 // n for i in range(n)], unit="s")})
+
+
+def test_reconciler_keeps_up_with_a_real_sized_day():
+    """경보마다 그날 전체를 다시 훑으면 실제 데이터에서 밀려 Kafka가 audit를 그룹에서 뺀다(재시작 반복).
+    하루 3만 건을 5초 안에 대조해야 한다."""
+    scores = _busy_day(30_000)
+    rc = Reconciler(scores, run_id="r")
+    rc.observe(mark("12:00:00", 1))
+    t0 = time.perf_counter()
+    for i, tx in enumerate(scores["tx_id"]):
+        rc.observe(alert(tx))
+        assert time.perf_counter() - t0 < 5, f"5초 동안 {i + 1}건만 대조함"
+    rc.observe(mark("23:59:59", 2))
+    assert rc.result() == Reconciled(missing=0, duplicate=0, unexpected=0)
+
+
+def test_reconciler_matches_plain_set_comparison_after_every_message():
+    """이어서 센 값이, 매번 처음부터 집합으로 센 값과 같다(중복 · 그날 점수에 없는 거래 · 늦은 경보 · 되돌아온 mark)."""
+    scores = _busy_day(40).sample(frac=1, random_state=1)
+    times = scores.set_index("tx_id")["timestamp"]
+    rng = random.Random(7)
+    rc = Reconciler(scores, run_id="r")
+    counts, until = {}, None
+    for seq in range(400):
+        if rng.random() < 0.2:
+            t = f"{rng.randrange(24):02d}:{rng.randrange(60):02d}:00"
+            rc.observe(mark(t, seq))
+            until = max(filter(None, [until, pd.Timestamp(f"{DAY}T{t}")]))
+        else:
+            tx = str(rng.randrange(45))                  # 40~44는 점수 파일에 없음
+            rc.observe(alert(tx))
+            counts[tx] = counts.get(tx, 0) + 1
+        expected = set(times[times <= until].index) if until is not None else set()
+        plain = reconcile(expected, counts, expected)
+        assert rc.result() == Reconciled(plain.missing, plain.duplicate, unexpected=len(counts.keys() - set(times.index)))

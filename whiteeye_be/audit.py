@@ -16,7 +16,7 @@ import pandas as pd
 from prometheus_client import CollectorRegistry, Gauge
 
 from .bus import Bus
-from .reconcile import Reconciled, reconcile
+from .reconcile import Reconciled
 from .stream import alerts_topic
 
 AUDIT_GROUP = "whiteeye-audit"
@@ -30,31 +30,32 @@ CREATE TABLE IF NOT EXISTS alert_log (
 
 
 class AuditLog:
+    """경보 기록. 연결 하나를 계속 쓰고 **mark마다 한 번** 저장을 확정한다 — 경보마다 확정하면 실제 데이터에서 밀린다.
+    Kafka offset은 mark 처리 뒤에 커밋되므로(bus.py), 확정 전에 죽으면 마지막 mark 뒤부터 다시 받는다."""
+
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.db_path) as c:
-            c.executescript(SCHEMA)
+        self._c = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._c.executescript(SCHEMA)
 
     def record(self, run_id: str, msg: dict, offset: int | None) -> bool:
-        """alert면 한 줄 쌓고 True, 이미 있거나 mark면 False"""
+        """alert면 한 줄 쌓고 True, 이미 있거나 mark면 False. mark면 그때까지 쌓은 줄을 확정한다."""
         if msg.get("kind") != "alert":
+            self._c.commit()
             return False
-        with sqlite3.connect(self.db_path) as c:
-            cur = c.execute(
-                "INSERT OR IGNORE INTO alert_log (run_id, tx_id, kind, offset, day, load, received_at)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (run_id, msg["tx_id"], "alert", offset, msg.get("day"), msg.get("load"),
-                 datetime.now().isoformat(timespec="milliseconds")))
-            return cur.rowcount == 1
+        cur = self._c.execute(
+            "INSERT OR IGNORE INTO alert_log (run_id, tx_id, kind, offset, day, load, received_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (run_id, msg["tx_id"], "alert", offset, msg.get("day"), msg.get("load"),
+             datetime.now().isoformat(timespec="milliseconds")))
+        return cur.rowcount == 1
 
     def count(self, run_id: str) -> int:
-        with sqlite3.connect(self.db_path) as c:
-            return c.execute("SELECT COUNT(*) FROM alert_log WHERE run_id=?", (run_id,)).fetchone()[0]
+        return self._c.execute("SELECT COUNT(*) FROM alert_log WHERE run_id=?", (run_id,)).fetchone()[0]
 
     def tx_ids(self, run_id: str) -> set[str]:
-        with sqlite3.connect(self.db_path) as c:
-            return {r[0] for r in c.execute("SELECT tx_id FROM alert_log WHERE run_id=?", (run_id,))}
+        return {r[0] for r in self._c.execute("SELECT tx_id FROM alert_log WHERE run_id=?", (run_id,))}
 
 
 class Reconciler:
@@ -63,11 +64,17 @@ class Reconciler:
     기대 = 점수 파일의 그날 행 중 받은 mark(watermark)까지. 보낸 것 = 기대와 같다고 본다
     (scorer가 점수 있는 거래만 넘기므로 — transactions까지 읽지 않음).
     재생을 새로 load하면(load 값이 바뀌면) 처음부터 센다.
+
+    경보마다 그날 전체를 다시 훑지 않고 이어서 센다. 그날 거래를 시각 순으로 두면 「기대」는 앞에서부터
+    `_n_expected`건이고, 그중 받은 수(`_n_matched`)만 들고 있으면 누락 = 기대 - 받은 것이다.
     """
 
     def __init__(self, scores: pd.DataFrame, run_id: str):
         self.run_id = run_id
-        self._by_day = {d: g[["tx_id", "timestamp"]].sort_values("timestamp") for d, g in scores.groupby("day")}
+        self._by_day = {}
+        for d, g in scores.groupby("day"):
+            g = g.sort_values("timestamp")
+            self._by_day[d] = (g["timestamp"].reset_index(drop=True), {tx: i for i, tx in enumerate(g["tx_id"])})
         self.registry = CollectorRegistry()
         self.g_missing = Gauge("whiteeye_reconcile_missing", "기대했는데 안 온 경보 수", ["run_id"], registry=self.registry)
         self.g_duplicate = Gauge("whiteeye_reconcile_duplicate", "2번 이상 온 경보 수", ["run_id"], registry=self.registry)
@@ -80,34 +87,42 @@ class Reconciler:
         self.load, self.day = load, day
         self.counts: dict[str, int] = {}
         self.watermark: pd.Timestamp | None = None
+        self._times, self._pos = self._by_day.get(day, (pd.Series(dtype="datetime64[ns]"), {}))
+        self._received = bytearray(len(self._pos))     # 시각 순 자리마다 받았으면 1
+        self._n_expected = self._n_matched = self._n_duplicate = self._n_unexpected = 0
 
     def observe(self, msg: dict) -> None:
         if msg.get("load") != self.load:
             self._reset(msg.get("load"), msg.get("day"))
         if msg.get("kind") == "alert":
-            self.counts[msg["tx_id"]] = self.counts.get(msg["tx_id"], 0) + 1
+            self._alert(msg["tx_id"])
         elif msg.get("kind") == "mark":
-            t = pd.Timestamp(msg["t"])
-            self.watermark = t if self.watermark is None else max(self.watermark, t)
+            self._mark(pd.Timestamp(msg["t"]))
         self._publish()
 
-    def expected(self) -> set[str]:
-        g = self._by_day.get(self.day)
-        if g is None or self.watermark is None:
-            return set()
-        return set(g.loc[g["timestamp"] <= self.watermark, "tx_id"])
+    def _alert(self, tx_id: str) -> None:
+        n = self.counts[tx_id] = self.counts.get(tx_id, 0) + 1
+        if n > 1:
+            self._n_duplicate += n == 2
+            return
+        pos = self._pos.get(tx_id)
+        if pos is None:
+            self._n_unexpected += 1
+            return
+        self._received[pos] = 1
+        # watermark 뒤에 이미 받은 경보(다음 mark 전)는 「기대 밖」으로 세지 않는다 — mark가 오면 _mark에서 센다
+        self._n_matched += pos < self._n_expected
+
+    def _mark(self, t: pd.Timestamp) -> None:
+        if self.watermark is not None and t <= self.watermark:
+            return
+        self.watermark = t
+        n = int(self._times.searchsorted(t, side="right"))
+        self._n_matched += sum(self._received[self._n_expected:n])
+        self._n_expected = n
 
     def result(self) -> Reconciled:
-        exp = self.expected()
-        # watermark 뒤에 이미 받은 경보(다음 mark 전)는 「기대 밖」으로 세지 않는다
-        seen = {tx: n for tx, n in self.counts.items() if tx in exp} if self.watermark is not None else {}
-        r = reconcile(exp, seen, exp)
-        extra = len([tx for tx in self.counts if tx not in exp and tx not in self._all_day()])
-        return Reconciled(r.missing, sum(1 for n in self.counts.values() if n >= 2), extra)
-
-    def _all_day(self) -> set[str]:
-        g = self._by_day.get(self.day)
-        return set() if g is None else set(g["tx_id"])
+        return Reconciled(self._n_expected - self._n_matched, self._n_duplicate, self._n_unexpected)
 
     def _publish(self) -> None:
         r = self.result()
