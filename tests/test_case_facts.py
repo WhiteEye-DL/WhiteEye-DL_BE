@@ -173,3 +173,19 @@ def test_met_matches_serving_criteria_and_stays_visible(served):
             assert met == [int(c) for c in (crit or "").split(";") if c], tx
             ts = served.txns.set_index("tx_id")["timestamp"]
             assert all(ts[t] <= cut for t in _tx_ids(facts)), tx
+
+
+def test_evidence_is_capped_and_noted():
+    """한 기준의 근거 거래가 상한보다 많으면 이번 거래에 가까운 것만 남기고 unknowns에 적는다(070 ① 최대 18,588건)."""
+    from whiteeye_be.case_facts import EVIDENCE_LIMIT
+    n = EVIDENCE_LIMIT + 7
+    rows = [(TX, "2022-09-07 13:05", "1:A", "2:B", 1000, "US Dollar")]
+    rows += [(str(1000 + i), f"2022-09-07 {i // 60 + 1:02d}:{i % 60:02d}", "1:A", f"9:R{i}", 10, "US Dollar")
+             for i in range(n)]
+    f = _facts(rows, as_of="2022-09-07 23:59")
+    c1 = next(c for c in f["criteria"] if c["id"] == 1)
+    assert c1["values"]["n_receivers"] == n + 1
+    assert len(c1["evidence_tx_ids"]) == EVIDENCE_LIMIT
+    assert c1["evidence_tx_ids"][-1] == str(1000 + n - 1)          # 가장 가까운 거래는 남음
+    assert any(f"{n}건" in u and str(EVIDENCE_LIMIT) in u for u in f["unknowns"])
+    assert not list(_validator().iter_errors(f))

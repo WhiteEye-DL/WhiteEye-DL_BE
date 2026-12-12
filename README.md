@@ -176,7 +176,7 @@ cp .env.example .env     # Compose 설정을 바꿀 때만 복사해요
 | `WHITEEYE_AUDIT_DB` | audit 기록 SQLite | `data/audit.sqlite` |
 | `WHITEEYE_RUN_ID` | 토픽 이름 앞부분 (`<run_id>.transactions` · `.alerts`) | `whiteeye` |
 | `WHITEEYE_REVIEW_GENERATOR` | 심사 의견 생성 방식 `template` · `stored` (유료 LLM API 없음) | `template` |
-| `WHITEEYE_REVIEW_STORE` | `stored`가 읽을 `<case_id>.json` 폴더 | `data/review_opinions` |
+| `WHITEEYE_REVIEW_STORE` | `stored`가 읽을 `<case_id>.json` 폴더(은행 시야는 그 아래 `view-070/`) | `data/review_opinions` |
 | `WHITEEYE_LAWS_PATH` | 법령 조각 `laws.jsonl` 경로 (팀 드라이브 가공 데이터, 커밋 금지). `stored`는 필수 — 없으면 서버가 시작하지 않아요 | 없음 |
 
 ## 🌿 브랜치 · PR

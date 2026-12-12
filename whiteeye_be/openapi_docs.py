@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
-API_VERSION = "3.4"
+API_VERSION = "3.5"
 MOCK = Path(__file__).resolve().parents[1] / "docs" / "mock"
 OPENAPI_FILE = Path(__file__).resolve().parents[1] / "docs" / "openapi.json"
 

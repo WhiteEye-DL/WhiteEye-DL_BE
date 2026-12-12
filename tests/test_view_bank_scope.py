@@ -172,14 +172,13 @@ def test_C3_unknowns_say_other_banks_are_not_visible(bank):
     assert any("다른 은행" in u or "타행" in u for u in facts_of(bank)["unknowns"])
 
 
-@pytest.mark.xfail(strict=True, reason="review_assist.py:97 이 숫자가 든 unknowns 를 뺌 — '070' · '③' 도 숫자로 봄")
+@pytest.mark.xfail(strict=True, reason="검증기(AI vendor)가 '070' · '③'을 근거 없는 숫자(UNBOUND_NUMBER)로 막음 — 템플릿에 넣어도 숨겨짐. BE는 숫자 없는 시야 문장(_VIEW_UNKNOWN)으로 대신함. 검증기가 view_bank를 알게 되면 풀 것")
 def test_C4_view_limit_sentence_survives_in_template(bank):
     f = facts_of(bank)
     f["unknowns"].append("③ 연쇄 이동: 070 은행에서 상대 계좌의 앞 거래를 확인할 수 없음")
     assert any("070" in u for u in template_opinion(f)["missing_info"])
 
 
-@pytest.mark.xfail(strict=True, reason="review_assist.py:50 — 070 에서 보이는 건수를 전체 입금 건수처럼 씀")
 def test_C5_receiver_count_sentence_states_the_scope(bank):
     [s] = [x["text"] for x in template_opinion(facts_of(bank))["facts"] if x["text"].startswith("받는 계좌는")]
     assert "은행" in s
@@ -212,7 +211,6 @@ def test_C7_model_card_keeps_reference_label(tmp_path):
     assert (card.get("scenario"), card.get("status"), card.get("view_bank")) == ("C-ref", "reference", VIEW)
 
 
-@pytest.mark.xfail(strict=True, reason="stored 의견은 case_id 로만 찾음 — 어느 시야의 CaseFacts 로 만들었는지 확인 안 함")
 def test_C8_full_view_stored_opinion_is_not_shown(full, bank, tmp_path):
     """전체 시야 CaseFacts 로 만든 저장본. 숫자 · 거래 ID 문장은 검증기가 막지만 숫자 없는 문장은 통과한다."""
     op = template_opinion(facts_of(full))
@@ -340,3 +338,32 @@ def test_D9_api_serves_bank_view_case_facts(tmp_path):
         assert {r["tx_id"] for r in items} <= VISIBLE and items[0]["rank"] == 1
         related = c.get(f"/api/transactions/{TX}/related").json()["related"]
         assert related and {r["row"]["tx_id"] for r in related} <= VISIBLE
+
+
+# ---------------------------------------------------------------- E. 은행 시야 의견 (BE 추가, #30 남은 일)
+def test_E1_bank_view_stored_opinion_is_read_from_view_folder(bank, tmp_path):
+    """은행 시야 저장본은 `<폴더>/view-070/<case_id>.json`에서만 읽는다(전체 시야 저장본과 섞이지 않게)."""
+    f = facts_of(bank)
+    (tmp_path / "view-070").mkdir()
+    (tmp_path / "view-070" / f"{f['case_id']}.json").write_text(
+        json.dumps(template_opinion(f), ensure_ascii=False), "utf-8")
+    assert assist(f, StoredGenerator(tmp_path))["status"] == "ready"
+
+
+def test_E2_full_view_stored_opinion_stays_at_root(full, tmp_path):
+    f = facts_of(full)
+    (tmp_path / f"{f['case_id']}.json").write_text(json.dumps(template_opinion(f), ensure_ascii=False), "utf-8")
+    assert assist(f, StoredGenerator(tmp_path))["status"] == "ready"
+
+
+def test_E3_sender_and_receiver_counts_state_the_scope_and_pass_validation(bank):
+    out = assist(facts_of(bank), TemplateGenerator())
+    texts = [x["text"] for x in out["ai_assist"]["facts"]]
+    assert any(t.startswith("보내는 계좌는 이 은행에서 보이는") for t in texts)
+    assert any(t.startswith("받는 계좌는 이 은행에서 보이는") for t in texts)
+    assert out["status"] == "ready"
+
+
+def test_E4_full_view_count_sentences_unchanged(full):
+    texts = [x["text"] for x in template_opinion(facts_of(full))["facts"]]
+    assert any(t.startswith("받는 계좌는 직전 하루 동안") for t in texts)
