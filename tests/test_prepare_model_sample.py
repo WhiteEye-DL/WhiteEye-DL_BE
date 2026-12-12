@@ -90,3 +90,13 @@ def test_sample_rejects_score_with_wrong_day(legacy_sample, tmp_path):
     scores.to_parquet(path, index=False)
     with pytest.raises(ValueError, match="날짜가 일치하지 않습니다"):
         prepare_model_sample(legacy_sample, tmp_path / "inputs")
+
+
+def test_sample_keeps_original_bank_strings_for_bank_build(legacy_sample, tmp_path):
+    """새 은행 시야 입력은 원본 은행 문자열 from_bank · to_bank를 함께 준다(DATA_SPEC §9-6). 정수로 바꾸지 않고 그대로 넘긴다."""
+    raw = pd.read_parquet(legacy_sample / "transactions.parquet")
+    raw["from_bank"], raw["to_bank"] = ["0012", "012"], ["012", "0012"]
+    raw.to_parquet(legacy_sample / "transactions.parquet", index=False)
+    prepare_model_sample(legacy_sample, tmp_path / "inputs")
+    out = pd.read_parquet(tmp_path / "inputs" / "raw.parquet")
+    assert out["from_bank"].tolist() == ["0012", "012"] and out["to_bank"].tolist() == ["012", "0012"]

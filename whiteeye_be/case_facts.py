@@ -26,6 +26,9 @@ _ALWAYS_UNKNOWN = [
 ]
 
 
+_VIEW_UNKNOWN = "상대 계좌의 다른 은행 거래는 이 은행에서 확인할 수 없음 — 관련 거래 · 집계 · 심사 기준은 이 은행이 관여한 거래만 셈"
+
+
 def _iso(ts) -> str:
     return pd.Timestamp(ts).strftime(_ISO)
 
@@ -41,11 +44,13 @@ class CaseFactsIndex:
     """서빙 파일을 한 번 색인해 거래별 CaseFacts를 만든다. 앱 시작 때 한 번 만든다."""
 
     def __init__(self, txns: pd.DataFrame, scores: pd.DataFrame, settings: Settings,
-                 criteria: CriteriaIndex | None = None, related: RelatedIndex | None = None):
+                 criteria: CriteriaIndex | None = None, related: RelatedIndex | None = None,
+                 view_bank: str | None = None):
         self.settings = settings
+        self.view_bank = view_bank
         self.txns = txns.set_index("tx_id", drop=False)
         self.scores = scores.set_index("tx_id")
-        self.criteria = criteria or CriteriaIndex(txns)
+        self.criteria = criteria or CriteriaIndex(txns, view_bank=view_bank)
         self.related = related or RelatedIndex(txns)
         self.data_start = pd.Timestamp(txns["timestamp"].min())
         # CriteriaIndex 행 번호는 입력 순서 위치이므로 같은 순서의 배열로 바로 읽는다
@@ -81,6 +86,7 @@ class CaseFactsIndex:
                     for c in explained]
 
         return {
+            "view_bank": self.view_bank,
             "case_id": f"C-{tx_time:%Y%m%d}-{tx_id}",
             "as_of": _iso(as_of),
             "tx_time": _iso(tx_time),
@@ -149,4 +155,12 @@ class CaseFactsIndex:
                        f"({MIN_PRIOR_SENDS}건 이상 필요)")
         else:
             out.append(f"④ 금액 급증: 이전 송금 {prior}건({start} 이후)만 비교함")
+        if self.view_bank is not None:
+            # 템플릿 의견은 숫자 든 문장을 빼므로(review_assist) 은행 번호 · 기준 번호 없이 쓴다
+            out.append(_VIEW_UNKNOWN)
+            met = {c["id"]: c["met"] for c in explained}
+            if met[3] is None:
+                out.append("연쇄 이동: 거슬러 올라간 계좌 중 다른 은행 계좌가 있어 그 앞 거래를 이 은행에서 확인할 수 없어 판단하지 않음")
+            if met[5] is None:
+                out.append("여러 계좌에서 모임: 받는 계좌가 다른 은행 계좌라 이 은행에서 보이는 송금만 셌고 판단하지 않음")
         return out

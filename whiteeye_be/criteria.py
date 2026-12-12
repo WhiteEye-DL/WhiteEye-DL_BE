@@ -6,6 +6,13 @@
 - ①·②·④·⑤ 집계에서는 자기 이체를 빼고, ②·④ 금액 비교는 USD 환산값을 사용한다.
 - ④ 금액 급증은 USD로 비교할 이전 송금이 3건 미만이거나 이번 송금의 환산값이 없으면 판단 불가다.
 - ⑤ 여러 계좌에서 모임: 받는 계좌로 24시간 안에 서로 다른 3곳 이상이 송금(이번 보내는 계좌 포함).
+
+은행 시야(view_bank, 공통 명세 D-F6): 거래는 그 은행이 관여한 것만 들어온다. 그 은행 계좌(보낸 은행 또는 받은 은행이
+view_bank인 쪽의 계좌)는 입출금이 다 보이지만, 다른 은행 계좌는 그 은행과 주고받은 거래만 보인다.
+- ③ 보이는 거래로 3단계를 찾으면 true. 못 찾았는데 거슬러 올라간 길에 다른 은행 계좌가 있으면(그 앞 입금이 다 보이지
+  않음) null, 길이 모두 그 은행 계좌면 false.
+- ⑤ 보이는 송금 계좌만 센다. 3곳 이상이면 true, 아니면 받는 계좌가 그 은행 계좌일 때 false, 다른 은행 계좌면 null.
+- ①·②·④는 보내는 계좌 자신의 거래라 정의 그대로 계산한다(for_tx는 met=true만 모으므로 null은 빠진다).
 """
 from __future__ import annotations
 
@@ -44,7 +51,13 @@ _EMPTY = _Timeline(np.empty(0, dtype=np.intp), np.empty(0, dtype=np.int64))
 class CriteriaIndex:
     """거래 ID와 송수신 이력을 한 번 색인해 여러 거래의 기준 계산에 사용한다."""
 
-    def __init__(self, txns: pd.DataFrame):
+    def __init__(self, txns: pd.DataFrame, view_bank: str | None = None):
+        self.view_bank = view_bank
+        self._own: set | None = None
+        if view_bank is not None:
+            own_out = txns.loc[txns["from_bank"] == view_bank, "sender"]
+            own_in = txns.loc[txns["to_bank"] == view_bank, "receiver"]
+            self._own = set(own_out) | set(own_in)
         self._times = txns["timestamp"].to_numpy(dtype="datetime64[ns]").astype(np.int64)
         self._tx_ids = txns["tx_id"].to_numpy()
         self._sender = txns["sender"].to_numpy()
@@ -76,6 +89,22 @@ class CriteriaIndex:
             if sender != account and (remaining == 1 or self._has_chain(
                 sender, cut_of(int(self._times[row])), start, remaining - 1,
             )):
+                return True
+        return False
+
+    def _hidden(self, account) -> bool:
+        """은행 시야에서 다른 은행 계좌 — 그 계좌의 입출금이 다 보이지 않는다."""
+        return self._own is not None and account not in self._own
+
+    def _chain_cut(self, account: str, before: int, start: int, remaining: int) -> bool:
+        """보이는 거래로 사슬을 못 찾았을 때, 거슬러 올라간 길에 앞 거래가 안 보이는 다른 은행 계좌가 있는가."""
+        if self._hidden(account):
+            return True
+        if remaining == 1:  # 그 은행 계좌라 입금이 다 보이는데 사슬이 없음
+            return False
+        for row in self._incoming.get(account, _EMPTY).window(start, before)[::-1]:
+            sender = self._sender[row]
+            if sender != account and self._chain_cut(sender, cut_of(int(self._times[row])), start, remaining - 1):
                 return True
         return False
 
@@ -184,6 +213,13 @@ class CriteriaIndex:
 
         n_senders, fan_in = self._n_senders(receiver, sender, start, cut)
 
+        chain_met = len(chain) == 3
+        if not chain_met and self._own is not None and self._chain_cut(sender, cut, start, 3):
+            chain_met = None   # 다른 은행 구간에서 끊겨 판단 불가
+        fan_in_met = n_senders >= 3
+        if not fan_in_met and self._hidden(receiver):
+            fan_in_met = None  # 받는 계좌가 다른 은행 계좌라 다른 송금이 안 보임
+
         return [
             {"id": 1, "met": n_receivers >= 3, "values": {"n_receivers": n_receivers},
              "evidence_rows": self._by_time(sent)},
@@ -191,13 +227,13 @@ class CriteriaIndex:
              "values": {"recv_usd_24h": recv_usd, "amount_usd": usd,
                         "recv_ratio": recv_usd / usd if usd else None},
              "evidence_rows": self._by_time(received)},
-            {"id": 3, "met": len(chain) == 3, "values": {"chain_depth": len(chain)},
+            {"id": 3, "met": chain_met, "values": {"chain_depth": len(chain)},
              "evidence_rows": chain if len(chain) == 3 else []},
             {"id": 4, "met": surge,
              "values": {"n_prior_sends": int(history.size), "prior_median_usd": median,
                         "usd_to_median_ratio": usd / median if usd is not None and median else None},
              "evidence_rows": []},
-            {"id": 5, "met": n_senders >= 3, "values": {"n_senders_to_receiver": n_senders},
+            {"id": 5, "met": fan_in_met, "values": {"n_senders_to_receiver": n_senders},
              "evidence_rows": self._by_time(fan_in)},
         ]
 

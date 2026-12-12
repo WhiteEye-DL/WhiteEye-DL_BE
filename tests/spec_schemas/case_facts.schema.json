@@ -19,8 +19,18 @@
     "criteria_version"
   ],
   "properties": {
+    "view_bank": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]+$",
+      "description": "관측 은행(원본 문자열, 예 \"070\"). null = 전체 시야. 선택 칸(INTERFACE §7-2)"
+    },
     "case_id": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^C-[0-9]{8}-(0|[1-9][0-9]*)$",
+      "description": "C-YYYYMMDD-{tx_id}, tx_id 자리 채움 없음(D-I9)"
     },
     "as_of": {
       "type": "string",
