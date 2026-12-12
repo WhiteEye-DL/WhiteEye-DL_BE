@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -100,3 +101,34 @@ def test_hub_accounts_top_pct():
     tx["day"] = D
     assert hub_accounts(tx, D, 0.02) == frozenset({"hub"})  # 계좌 53개 × 0.02 → 1개
     assert hub_accounts(tx, D, 0.001) == frozenset()
+
+
+def naive_related(t, tx_id, cut, s):
+    """정의를 그대로 옮긴 느린 구현 — 빠른 구현이 같은 답을 내는지 본다"""
+    a = t[t["tx_id"] == tx_id].iloc[0]
+    lo, hi = a["timestamp"] - s.window, min(a["timestamp"] + s.window, cut)
+    near = t[(t["timestamp"] >= lo) & (t["timestamp"] <= hi) & (t["tx_id"] != tx_id)]
+    reached, hop_of = {a["sender"], a["receiver"]}, {}
+    for hop in range(1, s.hops + 1):
+        hit = near[(near["sender"].isin(reached) | near["receiver"].isin(reached)) & ~near["tx_id"].isin(hop_of)]
+        hop_of.update(dict.fromkeys(hit["tx_id"], hop))
+        reached |= set(hit["sender"]) | set(hit["receiver"])
+    found = near[near["tx_id"].isin(hop_of)].assign(hop=lambda d: d["tx_id"].map(hop_of))
+    found = found.sort_values(["hop", "amount_usd", "timestamp", "tx_id"], ascending=[True, False, True, True])
+    top = found.head(s.related_limit)
+    return ([(r["tx_id"], r["hop"], relation_label(a, r, r["hop"])) for _, r in top.iterrows()],
+            max(0, len(found) - s.related_limit))
+
+
+def test_related_matches_naive():
+    """허브 · 자기 이체 · 같은 시각 · 같은 금액이 섞여도 정의대로 찾는다"""
+    rng = np.random.default_rng(3)
+    acct = ["hub"] * 12 + [f"a{i}" for i in range(60)]
+    t = frame([(f"t{i:03d}", f"2022-09-{rng.integers(8, 11):02d} {rng.integers(24):02d}:{rng.integers(4) * 15:02d}",
+                rng.choice(acct), rng.choice(acct), int(rng.integers(1, 6))) for i in range(300)])
+    idx = RelatedIndex(t)
+    assert (t["sender"] == t["receiver"]).any()
+    for tx, t0 in zip(t["tx_id"], t["timestamp"]):
+        for cut in (t0, t0 + pd.Timedelta(hours=5), pd.Timestamp("2022-09-12")):
+            rel = idx.related(tx, cut, S)
+            assert ([(i.tx_id, i.hop, i.relation) for i in rel.items], rel.n_more) == naive_related(t, tx, cut, S)
