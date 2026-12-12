@@ -1,0 +1,4390 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "WhiteEye BE",
+    "description": "WhiteEye 이상거래 모니터링 서비스 BE. 계약 원문은 `docs/API.md`, 응답 예시는 `docs/mock/`.\n\n- 과거 거래 재생 시연입니다(실시간 탐지 아님). 시각은 시간대 없는 ISO 8601 시뮬레이션 시각.\n- **정답(`true_label`) · 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**\n- 재생 상태는 WebSocket `/ws/replay`로 갱신됩니다(Swagger에는 안 나옴 — API.md 3장).\n",
+    "version": "3.4"
+  },
+  "paths": {
+    "/metrics": {
+      "get": {
+        "tags": [
+          "운영"
+        ],
+        "summary": "Prometheus 지표",
+        "description": "Accept에 `application/openmetrics-text`가 있으면 OpenMetrics(exemplar 포함)",
+        "operationId": "metrics_endpoint_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days": {
+      "get": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "재생할 수 있는 날짜",
+        "operationId": "days_api_days_get",
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/days.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  "2022-09-09",
+                  "2022-09-10"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/load": {
+      "post": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "날짜 불러오기",
+        "description": "`start` 생략 시 00:00. 없는 날짜 404",
+        "operationId": "load_api_replay_load_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/snapshot_playing.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "type": "snapshot",
+                  "day": "2022-09-09",
+                  "t": "2022-09-09T12:30:00",
+                  "processed_until": "2022-09-09T12:29:50",
+                  "lag_seconds": 10,
+                  "playing": true,
+                  "speed": 10,
+                  "closed": false,
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "processed": 221344,
+                  "queue_status": "provisional",
+                  "queue_top": [
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 1,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 2,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ]
+                    }
+                  ],
+                  "n_rule_hits": 402,
+                  "n_rule_in_queue": 31,
+                  "n_rule_outside": 371,
+                  "rule_outside_recent": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": []
+                    }
+                  ],
+                  "dropped": []
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/play": {
+      "post": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "재생",
+        "operationId": "play_api_replay_play_post",
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/snapshot_playing.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "type": "snapshot",
+                  "day": "2022-09-09",
+                  "t": "2022-09-09T12:30:00",
+                  "processed_until": "2022-09-09T12:29:50",
+                  "lag_seconds": 10,
+                  "playing": true,
+                  "speed": 10,
+                  "closed": false,
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "processed": 221344,
+                  "queue_status": "provisional",
+                  "queue_top": [
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 1,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 2,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ]
+                    }
+                  ],
+                  "n_rule_hits": 402,
+                  "n_rule_in_queue": 31,
+                  "n_rule_outside": 371,
+                  "rule_outside_recent": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": []
+                    }
+                  ],
+                  "dropped": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/pause": {
+      "post": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "멈춤",
+        "operationId": "pause_api_replay_pause_post",
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/snapshot_playing.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "type": "snapshot",
+                  "day": "2022-09-09",
+                  "t": "2022-09-09T12:30:00",
+                  "processed_until": "2022-09-09T12:29:50",
+                  "lag_seconds": 10,
+                  "playing": true,
+                  "speed": 10,
+                  "closed": false,
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "processed": 221344,
+                  "queue_status": "provisional",
+                  "queue_top": [
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 1,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 2,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ]
+                    }
+                  ],
+                  "n_rule_hits": 402,
+                  "n_rule_in_queue": 31,
+                  "n_rule_outside": 371,
+                  "rule_outside_recent": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": []
+                    }
+                  ],
+                  "dropped": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/speed": {
+      "post": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "속도 바꾸기",
+        "description": "`minutes_per_sec`는 1 · 10 · 60 중 하나(아니면 422)",
+        "operationId": "speed_api_replay_speed_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/snapshot_playing.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "type": "snapshot",
+                  "day": "2022-09-09",
+                  "t": "2022-09-09T12:30:00",
+                  "processed_until": "2022-09-09T12:29:50",
+                  "lag_seconds": 10,
+                  "playing": true,
+                  "speed": 10,
+                  "closed": false,
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "processed": 221344,
+                  "queue_status": "provisional",
+                  "queue_top": [
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 1,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 2,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ]
+                    }
+                  ],
+                  "n_rule_hits": 402,
+                  "n_rule_in_queue": 31,
+                  "n_rule_outside": 371,
+                  "rule_outside_recent": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ]
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ]
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": []
+                    }
+                  ],
+                  "dropped": []
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/replay/state": {
+      "get": {
+        "tags": [
+          "재생"
+        ],
+        "summary": "지금 재생 상태",
+        "operationId": "state_api_replay_state_get",
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/snapshot_closed.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "type": "snapshot",
+                  "day": "2022-09-09",
+                  "t": "2022-09-10T00:00:00",
+                  "processed_until": "2022-09-10T00:00:00",
+                  "lag_seconds": 0,
+                  "playing": false,
+                  "speed": 10,
+                  "closed": true,
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "processed": 431876,
+                  "queue_status": "confirmed",
+                  "queue_top": [
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 1,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G7",
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 2,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G1",
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ],
+                      "cluster_id": "G2"
+                    },
+                    {
+                      "tx_id": "4100148",
+                      "timestamp": "2022-09-09T18:03:00",
+                      "sender": "089-8069736B",
+                      "receiver": "073-80DAED60",
+                      "amount_usd": 14299.12,
+                      "payment_format": "Credit Card",
+                      "score": 7.578,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G3",
+                      "review": {
+                        "opinion": "exclude",
+                        "created_at": "2026-12-09T15:04:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ],
+                      "cluster_id": "G1"
+                    },
+                    {
+                      "tx_id": "4100222",
+                      "timestamp": "2022-09-09T17:36:00",
+                      "sender": "050-80AE2484",
+                      "receiver": "098-80B34A94",
+                      "amount_usd": 7804.37,
+                      "payment_format": "Credit Card",
+                      "score": 7.343,
+                      "rank": 6,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G5"
+                    },
+                    {
+                      "tx_id": "4100259",
+                      "timestamp": "2022-09-09T22:42:00",
+                      "sender": "018-801F1010",
+                      "receiver": "099-809E84DB",
+                      "amount_usd": 12411.32,
+                      "payment_format": "Credit Card",
+                      "score": 7.274,
+                      "rank": 7,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G8"
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 8,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G3"
+                    },
+                    {
+                      "tx_id": "4100333",
+                      "timestamp": "2022-09-09T12:35:00",
+                      "sender": "045-80461B2E",
+                      "receiver": "065-808E8D34",
+                      "amount_usd": 19019.48,
+                      "payment_format": "Wire",
+                      "score": 7.018,
+                      "rank": 9,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G3"
+                    },
+                    {
+                      "tx_id": "4100370",
+                      "timestamp": "2022-09-09T21:14:00",
+                      "sender": "011-80F84D08",
+                      "receiver": "085-805D5C0B",
+                      "amount_usd": 3772.36,
+                      "payment_format": "Cash",
+                      "score": 6.916,
+                      "rank": 10,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G12"
+                    },
+                    {
+                      "tx_id": "4100407",
+                      "timestamp": "2022-09-09T19:41:00",
+                      "sender": "096-801BA4F4",
+                      "receiver": "068-80C8E5E3",
+                      "amount_usd": 9067.28,
+                      "payment_format": "Credit Card",
+                      "score": 6.822,
+                      "rank": 11,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G4"
+                    },
+                    {
+                      "tx_id": "4100444",
+                      "timestamp": "2022-09-09T14:10:00",
+                      "sender": "024-80AE1B83",
+                      "receiver": "086-801AEB30",
+                      "amount_usd": 742.87,
+                      "payment_format": "Cash",
+                      "score": 6.685,
+                      "rank": 12,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G2"
+                    }
+                  ],
+                  "n_rule_hits": 812,
+                  "n_rule_in_queue": 64,
+                  "n_rule_outside": 748,
+                  "rule_outside_recent": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ],
+                      "cluster_id": "G5"
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ],
+                      "cluster_id": "G7"
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G10"
+                    },
+                    {
+                      "tx_id": "4109004",
+                      "timestamp": "2022-09-09T14:51:00",
+                      "sender": "054-80BAB18E",
+                      "receiver": "020-8070E070",
+                      "amount_usd": 1047.81,
+                      "payment_format": "Cheque",
+                      "score": -361.15,
+                      "rank": 3356,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-03",
+                          "reason": "보낸 통화와 받은 통화가 다름"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        2
+                      ],
+                      "cluster_id": "G11"
+                    },
+                    {
+                      "tx_id": "4109003",
+                      "timestamp": "2022-09-09T07:52:00",
+                      "sender": "061-80741732",
+                      "receiver": "035-80FC4DE6",
+                      "amount_usd": 3618.38,
+                      "payment_format": "ACH",
+                      "score": -414.69,
+                      "rank": 3843,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        }
+                      ],
+                      "criteria": [
+                        3
+                      ],
+                      "cluster_id": "G4"
+                    },
+                    {
+                      "tx_id": "4109000",
+                      "timestamp": "2022-09-09T19:24:00",
+                      "sender": "029-808127ED",
+                      "receiver": "054-80BA73A1",
+                      "amount_usd": 4627.85,
+                      "payment_format": "Credit Card",
+                      "score": -443.06,
+                      "rank": 4101,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        }
+                      ],
+                      "criteria": [
+                        4
+                      ],
+                      "cluster_id": "G8"
+                    }
+                  ],
+                  "n_clusters": 41,
+                  "dropped": [
+                    "4103111",
+                    "4104420"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/queue": {
+      "get": {
+        "tags": [
+          "검토 목록"
+        ],
+        "summary": "확정 목록 K건",
+        "description": "(가) 통합 위험 상위 K. 마감 전 409",
+        "operationId": "queue_api_days__day__queue_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/queue.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "day": "2022-09-09",
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "n_rule_hits": 812,
+                  "n_rule_in_queue": 64,
+                  "n_rule_outside": 748,
+                  "n_clusters": 41,
+                  "_note": "mock: 실제로는 items가 K=500건",
+                  "items": [
+                    {
+                      "tx_id": "4100037",
+                      "timestamp": "2022-09-09T04:25:00",
+                      "sender": "093-8018B8FF",
+                      "receiver": "019-803031D0",
+                      "amount_usd": 3664.62,
+                      "payment_format": "Cash",
+                      "score": 7.901,
+                      "rank": 1,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G7",
+                      "review": {
+                        "opinion": "investigate",
+                        "created_at": "2026-12-09T15:01:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100074",
+                      "timestamp": "2022-09-09T02:15:00",
+                      "sender": "021-80D95A94",
+                      "receiver": "017-803F62F8",
+                      "amount_usd": 15896.57,
+                      "payment_format": "Cash",
+                      "score": 7.8,
+                      "rank": 2,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G1",
+                      "review": {
+                        "opinion": "priority_report",
+                        "created_at": "2026-12-09T15:02:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100111",
+                      "timestamp": "2022-09-09T04:18:00",
+                      "sender": "063-8049DBCD",
+                      "receiver": "079-803C4F43",
+                      "amount_usd": 9547.2,
+                      "payment_format": "Wire",
+                      "score": 7.675,
+                      "rank": 3,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ],
+                      "cluster_id": "G2"
+                    },
+                    {
+                      "tx_id": "4100148",
+                      "timestamp": "2022-09-09T18:03:00",
+                      "sender": "089-8069736B",
+                      "receiver": "073-80DAED60",
+                      "amount_usd": 14299.12,
+                      "payment_format": "Credit Card",
+                      "score": 7.578,
+                      "rank": 4,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G3",
+                      "review": {
+                        "opinion": "exclude",
+                        "created_at": "2026-12-09T15:04:11"
+                      }
+                    },
+                    {
+                      "tx_id": "4100185",
+                      "timestamp": "2022-09-09T02:36:00",
+                      "sender": "048-80FD7FE4",
+                      "receiver": "053-80E5CD98",
+                      "amount_usd": 1272.51,
+                      "payment_format": "Cheque",
+                      "score": 7.458,
+                      "rank": 5,
+                      "rule_hits": [],
+                      "criteria": [
+                        4
+                      ],
+                      "cluster_id": "G1"
+                    },
+                    {
+                      "tx_id": "4100222",
+                      "timestamp": "2022-09-09T17:36:00",
+                      "sender": "050-80AE2484",
+                      "receiver": "098-80B34A94",
+                      "amount_usd": 7804.37,
+                      "payment_format": "Credit Card",
+                      "score": 7.343,
+                      "rank": 6,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G5"
+                    },
+                    {
+                      "tx_id": "4100259",
+                      "timestamp": "2022-09-09T22:42:00",
+                      "sender": "018-801F1010",
+                      "receiver": "099-809E84DB",
+                      "amount_usd": 12411.32,
+                      "payment_format": "Credit Card",
+                      "score": 7.274,
+                      "rank": 7,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G8"
+                    },
+                    {
+                      "tx_id": "4100296",
+                      "timestamp": "2022-09-09T05:39:00",
+                      "sender": "024-80FCC554",
+                      "receiver": "017-806FB8ED",
+                      "amount_usd": 9267.08,
+                      "payment_format": "Wire",
+                      "score": 7.14,
+                      "rank": 8,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G3"
+                    },
+                    {
+                      "tx_id": "4100333",
+                      "timestamp": "2022-09-09T12:35:00",
+                      "sender": "045-80461B2E",
+                      "receiver": "065-808E8D34",
+                      "amount_usd": 19019.48,
+                      "payment_format": "Wire",
+                      "score": 7.018,
+                      "rank": 9,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G3"
+                    },
+                    {
+                      "tx_id": "4100370",
+                      "timestamp": "2022-09-09T21:14:00",
+                      "sender": "011-80F84D08",
+                      "receiver": "085-805D5C0B",
+                      "amount_usd": 3772.36,
+                      "payment_format": "Cash",
+                      "score": 6.916,
+                      "rank": 10,
+                      "rule_hits": [],
+                      "criteria": [],
+                      "cluster_id": "G12"
+                    },
+                    {
+                      "tx_id": "4100407",
+                      "timestamp": "2022-09-09T19:41:00",
+                      "sender": "096-801BA4F4",
+                      "receiver": "068-80C8E5E3",
+                      "amount_usd": 9067.28,
+                      "payment_format": "Credit Card",
+                      "score": 6.822,
+                      "rank": 11,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        },
+                        {
+                          "rule_id": "R-05",
+                          "reason": "고액 기준 바로 아래 금액 반복"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G4"
+                    },
+                    {
+                      "tx_id": "4100444",
+                      "timestamp": "2022-09-09T14:10:00",
+                      "sender": "024-80AE1B83",
+                      "receiver": "086-801AEB30",
+                      "amount_usd": 742.87,
+                      "payment_format": "Cash",
+                      "score": 6.685,
+                      "rank": 12,
+                      "rule_hits": [],
+                      "criteria": [
+                        1
+                      ],
+                      "cluster_id": "G2"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/days/{day}/rule-outside": {
+      "get": {
+        "tags": [
+          "검토 목록"
+        ],
+        "summary": "목록 밖 규칙 경보",
+        "description": "마감 전 409",
+        "operationId": "outside_api_days__day__rule_outside_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/rule_outside.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "day": "2022-09-09",
+                  "k": 500,
+                  "model_run_id": "lgbm-rel-v1-s42",
+                  "n_rule_hits": 812,
+                  "n_rule_in_queue": 64,
+                  "n_rule_outside": 748,
+                  "n_clusters": 41,
+                  "_note": "mock: 실제로는 748건",
+                  "items": [
+                    {
+                      "tx_id": "4109001",
+                      "timestamp": "2022-09-09T04:06:00",
+                      "sender": "053-80878E37",
+                      "receiver": "071-8052A814",
+                      "amount_usd": 15127.17,
+                      "payment_format": "Cash",
+                      "score": -189.652,
+                      "rank": 1797,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        3
+                      ],
+                      "cluster_id": "G5"
+                    },
+                    {
+                      "tx_id": "4109005",
+                      "timestamp": "2022-09-09T21:07:00",
+                      "sender": "059-80660D31",
+                      "receiver": "071-805B6732",
+                      "amount_usd": 13382.84,
+                      "payment_format": "ACH",
+                      "score": -204.15,
+                      "rank": 1929,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [
+                        2,
+                        4
+                      ],
+                      "cluster_id": "G7"
+                    },
+                    {
+                      "tx_id": "4109002",
+                      "timestamp": "2022-09-09T22:54:00",
+                      "sender": "043-80BBC013",
+                      "receiver": "031-80B61DCE",
+                      "amount_usd": 16280.34,
+                      "payment_format": "Cash",
+                      "score": -338.814,
+                      "rank": 3153,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-01",
+                          "reason": "고액 송금 (USD 10,000 이상)"
+                        }
+                      ],
+                      "criteria": [],
+                      "cluster_id": "G10"
+                    },
+                    {
+                      "tx_id": "4109004",
+                      "timestamp": "2022-09-09T14:51:00",
+                      "sender": "054-80BAB18E",
+                      "receiver": "020-8070E070",
+                      "amount_usd": 1047.81,
+                      "payment_format": "Cheque",
+                      "score": -361.15,
+                      "rank": 3356,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-03",
+                          "reason": "보낸 통화와 받은 통화가 다름"
+                        }
+                      ],
+                      "criteria": [
+                        1,
+                        2
+                      ],
+                      "cluster_id": "G11"
+                    },
+                    {
+                      "tx_id": "4109003",
+                      "timestamp": "2022-09-09T07:52:00",
+                      "sender": "061-80741732",
+                      "receiver": "035-80FC4DE6",
+                      "amount_usd": 3618.38,
+                      "payment_format": "ACH",
+                      "score": -414.69,
+                      "rank": 3843,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        }
+                      ],
+                      "criteria": [
+                        3
+                      ],
+                      "cluster_id": "G4"
+                    },
+                    {
+                      "tx_id": "4109000",
+                      "timestamp": "2022-09-09T19:24:00",
+                      "sender": "029-808127ED",
+                      "receiver": "054-80BA73A1",
+                      "amount_usd": 4627.85,
+                      "payment_format": "Credit Card",
+                      "score": -443.06,
+                      "rank": 4101,
+                      "rule_hits": [
+                        {
+                          "rule_id": "R-02",
+                          "reason": "24시간 내 잦은 송금"
+                        }
+                      ],
+                      "criteria": [
+                        4
+                      ],
+                      "cluster_id": "G8"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transactions/{tx_id}/related": {
+      "get": {
+        "tags": [
+          "거래 근거"
+        ],
+        "summary": "관련 거래(근거)",
+        "description": "없거나 아직 안 보이는 거래 404",
+        "operationId": "related_api_transactions__tx_id__related_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          },
+          {
+            "name": "m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 1,
+              "default": 10,
+              "title": "M"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/related.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "anchor": {
+                    "tx_id": "4100037",
+                    "timestamp": "2022-09-09T04:25:00",
+                    "sender": "093-8018B8FF",
+                    "receiver": "019-803031D0",
+                    "amount_usd": 3664.62,
+                    "payment_format": "Cash",
+                    "score": 7.901,
+                    "rank": 1,
+                    "rule_hits": [],
+                    "criteria": [],
+                    "cluster_id": "G7",
+                    "review": {
+                      "opinion": "investigate",
+                      "created_at": "2026-12-09T15:01:11"
+                    }
+                  },
+                  "related": [
+                    {
+                      "row": {
+                        "tx_id": "4105000",
+                        "timestamp": "2022-09-09T10:35:00",
+                        "sender": "030-80570AB8",
+                        "receiver": "026-800E1AE2",
+                        "amount_usd": 10290.72,
+                        "payment_format": "Cash",
+                        "score": -90.951,
+                        "rule_hits": [],
+                        "criteria": [
+                          1,
+                          3
+                        ]
+                      },
+                      "rank": 1,
+                      "relation": "보낸 계좌가 2시간 전 받은 돈",
+                      "method": "simple_direct"
+                    },
+                    {
+                      "row": {
+                        "tx_id": "4105001",
+                        "timestamp": "2022-09-09T11:32:00",
+                        "sender": "011-80349E89",
+                        "receiver": "077-80474BDF",
+                        "amount_usd": 1698.64,
+                        "payment_format": "Wire",
+                        "score": -96.499,
+                        "rule_hits": [],
+                        "criteria": []
+                      },
+                      "rank": 2,
+                      "relation": "받은 계좌가 40분 뒤 다시 보낸 돈",
+                      "method": "simple_direct"
+                    },
+                    {
+                      "row": {
+                        "tx_id": "4105002",
+                        "timestamp": "2022-09-09T12:33:00",
+                        "sender": "085-80A6E812",
+                        "receiver": "043-80D688D0",
+                        "amount_usd": 29984.58,
+                        "payment_format": "Cash",
+                        "score": -101.979,
+                        "rule_hits": [],
+                        "criteria": [
+                          2,
+                          3
+                        ]
+                      },
+                      "rank": 3,
+                      "relation": "같은 받는 계좌로 들어온 다른 송금",
+                      "method": "simple_direct"
+                    },
+                    {
+                      "row": {
+                        "tx_id": "4105003",
+                        "timestamp": "2022-09-09T13:20:00",
+                        "sender": "066-805DC051",
+                        "receiver": "087-80020370",
+                        "amount_usd": 9589.17,
+                        "payment_format": "Wire",
+                        "rule_hits": [],
+                        "criteria": [
+                          1,
+                          3
+                        ]
+                      },
+                      "rank": 4,
+                      "relation": "2단계 앞 계좌에서 출발한 돈",
+                      "method": "simple_hop"
+                    }
+                  ],
+                  "n_more": 4,
+                  "visible_until": "2022-09-10T00:00:00"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transactions/{tx_id}/case-facts": {
+      "get": {
+        "tags": [
+          "거래 근거"
+        ],
+        "summary": "심사 사실 요약 CaseFacts",
+        "description": "공통 연동 명세 §2. 070 빌드면 `view_bank`가 붙음",
+        "operationId": "case_facts_api_transactions__tx_id__case_facts_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/case_facts.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "case_id": "C-20220907-100",
+                  "as_of": "2022-09-07T15:00:00",
+                  "tx_time": "2022-09-07T13:05:00",
+                  "target": {
+                    "tx_id": "100",
+                    "timestamp": "2022-09-07T13:05:00",
+                    "sender": "1:A",
+                    "receiver": "2:B",
+                    "amount_paid": 1000.0,
+                    "payment_currency": "US Dollar",
+                    "amount_received": 1000.0,
+                    "receiving_currency": "US Dollar",
+                    "payment_format": "ACH",
+                    "amount_usd": 1000.0
+                  },
+                  "score": 3.2,
+                  "rank_in_day": 7,
+                  "model_run_id": "m1",
+                  "criteria": [
+                    {
+                      "id": 1,
+                      "met": true,
+                      "values": {
+                        "n_receivers": 3
+                      },
+                      "evidence_tx_ids": [
+                        "60",
+                        "61"
+                      ]
+                    },
+                    {
+                      "id": 2,
+                      "met": true,
+                      "values": {
+                        "recv_usd_24h": 600.0,
+                        "amount_usd": 1000.0,
+                        "recv_ratio": 0.6
+                      },
+                      "evidence_tx_ids": [
+                        "70"
+                      ]
+                    },
+                    {
+                      "id": 3,
+                      "met": true,
+                      "values": {
+                        "chain_depth": 3
+                      },
+                      "evidence_tx_ids": [
+                        "70",
+                        "80",
+                        "81"
+                      ]
+                    },
+                    {
+                      "id": 4,
+                      "met": true,
+                      "values": {
+                        "n_prior_sends": 5,
+                        "prior_median_usd": 80.0,
+                        "usd_to_median_ratio": 12.5
+                      },
+                      "evidence_tx_ids": []
+                    },
+                    {
+                      "id": 5,
+                      "met": false,
+                      "values": {
+                        "n_senders_to_receiver": 1
+                      },
+                      "evidence_tx_ids": []
+                    }
+                  ],
+                  "related": [
+                    {
+                      "tx": {
+                        "tx_id": "90",
+                        "timestamp": "2022-09-07T14:00:00",
+                        "sender": "2:B",
+                        "receiver": "8:H",
+                        "amount_paid": 900.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 900.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 900.0
+                      },
+                      "hop": 1,
+                      "direction": "out",
+                      "method": "simple_direct",
+                      "relation": "받은 계좌가 다시 보낸 돈",
+                      "after_target": true
+                    },
+                    {
+                      "tx": {
+                        "tx_id": "70",
+                        "timestamp": "2022-09-07T10:00:00",
+                        "sender": "5:E",
+                        "receiver": "1:A",
+                        "amount_paid": 600.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 600.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 600.0
+                      },
+                      "hop": 1,
+                      "direction": "in",
+                      "method": "simple_direct",
+                      "relation": "보낸 계좌로 들어온 돈",
+                      "after_target": false
+                    },
+                    {
+                      "tx": {
+                        "tx_id": "61",
+                        "timestamp": "2022-09-07T09:00:00",
+                        "sender": "1:A",
+                        "receiver": "4:D",
+                        "amount_paid": 60.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 60.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 60.0
+                      },
+                      "hop": 1,
+                      "direction": "out",
+                      "method": "simple_direct",
+                      "relation": "보낸 계좌가 보낸 다른 돈",
+                      "after_target": false
+                    },
+                    {
+                      "tx": {
+                        "tx_id": "60",
+                        "timestamp": "2022-09-07T08:00:00",
+                        "sender": "1:A",
+                        "receiver": "4:C",
+                        "amount_paid": 50.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 50.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 50.0
+                      },
+                      "hop": 1,
+                      "direction": "out",
+                      "method": "simple_direct",
+                      "relation": "보낸 계좌가 보낸 다른 돈",
+                      "after_target": false
+                    },
+                    {
+                      "tx": {
+                        "tx_id": "80",
+                        "timestamp": "2022-09-07T07:00:00",
+                        "sender": "6:F",
+                        "receiver": "5:E",
+                        "amount_paid": 600.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 600.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 600.0
+                      },
+                      "hop": 2,
+                      "direction": "in",
+                      "method": "simple_hop",
+                      "relation": "2단계 연결",
+                      "after_target": false
+                    },
+                    {
+                      "tx": {
+                        "tx_id": "81",
+                        "timestamp": "2022-09-07T01:00:00",
+                        "sender": "7:G",
+                        "receiver": "6:F",
+                        "amount_paid": 600.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 600.0,
+                        "receiving_currency": "US Dollar",
+                        "payment_format": "ACH",
+                        "amount_usd": 600.0
+                      },
+                      "hop": 3,
+                      "direction": "in",
+                      "method": "criterion_chain",
+                      "relation": "③ 연쇄 이동 근거 3단계 입금",
+                      "after_target": false
+                    }
+                  ],
+                  "aggregates": {
+                    "sender_out_24h_count": 2,
+                    "sender_out_24h_usd_sum": 110.0,
+                    "sender_in_24h_count": 1,
+                    "sender_in_24h_usd_sum": 600.0,
+                    "receiver_in_24h_count": 0,
+                    "receiver_in_24h_usd_sum": 0.0
+                  },
+                  "unknowns": [
+                    "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                    "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                    "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                  ],
+                  "criteria_version": "be-v3-c1to5"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transactions/{tx_id}/review-assist": {
+      "post": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "AI 심사 의견 생성 · 검증",
+        "description": "template · stored. 숨긴 문장은 위치 · 오류 코드만. 생성 불가 503",
+        "operationId": "make_review_assist_api_transactions__tx_id__review_assist_post",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/review_assist.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "generated_at": "2026-12-10T11:02:00",
+                  "as_of": "2022-09-07T15:00:00",
+                  "mode": "template",
+                  "status": "ready",
+                  "ai_assist": {
+                    "case_id": "C-20220907-100",
+                    "facts": [
+                      {
+                        "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+                        "refs": [
+                          "tx:100.timestamp",
+                          "tx:100.sender",
+                          "tx:100.receiver",
+                          "tx:100.amount_paid",
+                          "tx:100.payment_currency",
+                          "tx:100.payment_format"
+                        ]
+                      },
+                      {
+                        "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+                        "refs": [
+                          "tx:100.amount_usd"
+                        ]
+                      },
+                      {
+                        "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+                        "refs": [
+                          "agg:sender_out_24h_count",
+                          "agg:sender_in_24h_count"
+                        ]
+                      },
+                      {
+                        "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+                        "refs": [
+                          "agg:receiver_in_24h_count"
+                        ]
+                      }
+                    ],
+                    "inferences": [
+                      {
+                        "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+                        "basis_refs": [
+                          "crit:1.n_receivers",
+                          "crit:2.recv_ratio",
+                          "crit:3.chain_depth",
+                          "crit:4.n_prior_sends",
+                          "crit:4.usd_to_median_ratio"
+                        ]
+                      }
+                    ],
+                    "criteria": [
+                      {
+                        "id": 1,
+                        "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+                        "refs": [
+                          "crit:1.n_receivers"
+                        ]
+                      },
+                      {
+                        "id": 2,
+                        "text": "② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 60.0%입니다.",
+                        "refs": [
+                          "crit:2.recv_ratio"
+                        ]
+                      },
+                      {
+                        "id": 3,
+                        "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+                        "refs": [
+                          "crit:3.chain_depth"
+                        ]
+                      },
+                      {
+                        "id": 4,
+                        "text": "④ 큰 금액 송금: 이번 송금액이 이전 송금 5건 중앙값의 12.5배입니다.",
+                        "refs": [
+                          "crit:4.n_prior_sends",
+                          "crit:4.usd_to_median_ratio"
+                        ]
+                      }
+                    ],
+                    "citations": [],
+                    "missing_info": [
+                      "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                      "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음"
+                    ],
+                    "additional_checks": [
+                      "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+                      "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요."
+                    ],
+                    "ai_recommendation": "recommend_investigation",
+                    "generator": {
+                      "mode": "template",
+                      "runtime": "WhiteEye BE",
+                      "prompt_version": "template-v1"
+                    }
+                  },
+                  "validation": {
+                    "ok": true,
+                    "issues": [
+                      {
+                        "code": "NO_CITATION",
+                        "where": "citations",
+                        "message": "인용 근거 없음",
+                        "severity": "warning"
+                      }
+                    ]
+                  },
+                  "sentences": [
+                    {
+                      "where": "facts[0]",
+                      "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[1]",
+                      "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[2]",
+                      "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[3]",
+                      "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "inferences[0]",
+                      "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[0]",
+                      "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[1]",
+                      "text": "② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 60.0%입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[2]",
+                      "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[3]",
+                      "text": "④ 큰 금액 송금: 이번 송금액이 이전 송금 5건 중앙값의 12.5배입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "additional_checks[0]",
+                      "text": "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "additional_checks[1]",
+                      "text": "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "missing_info[0]",
+                      "text": "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "missing_info[1]",
+                      "text": "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    }
+                  ],
+                  "facts_replaced_by_template": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "가장 최근 AI 심사 의견",
+        "description": "없으면 404",
+        "operationId": "get_review_assist_api_transactions__tx_id__review_assist_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/review_assist.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "generated_at": "2026-12-10T11:02:00",
+                  "as_of": "2022-09-07T15:00:00",
+                  "mode": "template",
+                  "status": "ready",
+                  "ai_assist": {
+                    "case_id": "C-20220907-100",
+                    "facts": [
+                      {
+                        "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+                        "refs": [
+                          "tx:100.timestamp",
+                          "tx:100.sender",
+                          "tx:100.receiver",
+                          "tx:100.amount_paid",
+                          "tx:100.payment_currency",
+                          "tx:100.payment_format"
+                        ]
+                      },
+                      {
+                        "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+                        "refs": [
+                          "tx:100.amount_usd"
+                        ]
+                      },
+                      {
+                        "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+                        "refs": [
+                          "agg:sender_out_24h_count",
+                          "agg:sender_in_24h_count"
+                        ]
+                      },
+                      {
+                        "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+                        "refs": [
+                          "agg:receiver_in_24h_count"
+                        ]
+                      }
+                    ],
+                    "inferences": [
+                      {
+                        "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+                        "basis_refs": [
+                          "crit:1.n_receivers",
+                          "crit:2.recv_ratio",
+                          "crit:3.chain_depth",
+                          "crit:4.n_prior_sends",
+                          "crit:4.usd_to_median_ratio"
+                        ]
+                      }
+                    ],
+                    "criteria": [
+                      {
+                        "id": 1,
+                        "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+                        "refs": [
+                          "crit:1.n_receivers"
+                        ]
+                      },
+                      {
+                        "id": 2,
+                        "text": "② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 60.0%입니다.",
+                        "refs": [
+                          "crit:2.recv_ratio"
+                        ]
+                      },
+                      {
+                        "id": 3,
+                        "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+                        "refs": [
+                          "crit:3.chain_depth"
+                        ]
+                      },
+                      {
+                        "id": 4,
+                        "text": "④ 큰 금액 송금: 이번 송금액이 이전 송금 5건 중앙값의 12.5배입니다.",
+                        "refs": [
+                          "crit:4.n_prior_sends",
+                          "crit:4.usd_to_median_ratio"
+                        ]
+                      }
+                    ],
+                    "citations": [],
+                    "missing_info": [
+                      "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                      "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음"
+                    ],
+                    "additional_checks": [
+                      "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+                      "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요."
+                    ],
+                    "ai_recommendation": "recommend_investigation",
+                    "generator": {
+                      "mode": "template",
+                      "runtime": "WhiteEye BE",
+                      "prompt_version": "template-v1"
+                    }
+                  },
+                  "validation": {
+                    "ok": true,
+                    "issues": [
+                      {
+                        "code": "NO_CITATION",
+                        "where": "citations",
+                        "message": "인용 근거 없음",
+                        "severity": "warning"
+                      }
+                    ]
+                  },
+                  "sentences": [
+                    {
+                      "where": "facts[0]",
+                      "text": "거래 TX100는 2022-09-07 13:05에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar를 ACH 방식으로 보낸 거래입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[1]",
+                      "text": "USD로 환산하면 약 1,000.00 USD입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[2]",
+                      "text": "보내는 계좌는 직전 하루 동안 2건을 보내고 1건을 받았습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "facts[3]",
+                      "text": "받는 계좌는 직전 하루 동안 0건을 받았습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "inferences[0]",
+                      "text": "해당하는 심사 기준이 있어 담당자가 관련 거래를 함께 확인할 필요가 있습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[0]",
+                      "text": "① 분산 송금: 24시간 안에 서로 다른 3곳으로 보냈습니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[1]",
+                      "text": "② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 60.0%입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[2]",
+                      "text": "③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 3단계로 이어져 보내는 계좌로 들어옵니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "criteria[3]",
+                      "text": "④ 큰 금액 송금: 이번 송금액이 이전 송금 5건 중앙값의 12.5배입니다.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "additional_checks[0]",
+                      "text": "거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "additional_checks[1]",
+                      "text": "관련 거래의 상대 계좌가 다른 경보에도 나오는지 확인하세요.",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "missing_info[0]",
+                      "text": "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    },
+                    {
+                      "where": "missing_info[1]",
+                      "text": "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                      "status": "ok",
+                      "codes": [],
+                      "warnings": [],
+                      "issues": []
+                    }
+                  ],
+                  "facts_replaced_by_template": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports": {
+      "post": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "모의 보고서 1판 만들기",
+        "description": "담당자 의견 없음 · 이미 있음 409",
+        "operationId": "create_report_api_reports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "성공 (예시: docs/mock/report.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "report_id": "R-C-20220907-100",
+                  "case_id": "C-20220907-100",
+                  "tx_id": "100",
+                  "version": 1,
+                  "status": "draft",
+                  "created_at": "2026-12-10T10:15:00",
+                  "as_of": "2022-09-07T15:00:00",
+                  "author": "WhiteEye 템플릿 생성기",
+                  "sections": {
+                    "1_institution": {
+                      "name": "모의 보고기관 (시연용)"
+                    },
+                    "2_date_place": {
+                      "tx_time": "2022-09-07T13:05:00",
+                      "day": "2022-09-07",
+                      "channel": "ACH"
+                    },
+                    "3_counterparty": {
+                      "sender": "1:A",
+                      "receiver": "2:B"
+                    },
+                    "4_transaction": {
+                      "amount_paid": 1000.0,
+                      "payment_currency": "US Dollar",
+                      "amount_received": 1000.0,
+                      "receiving_currency": "US Dollar",
+                      "amount_usd": 1000.0,
+                      "payment_format": "ACH"
+                    },
+                    "5_suspicion_basis": {
+                      "criteria": [
+                        {
+                          "id": 1,
+                          "name": "분산 송금",
+                          "values": {
+                            "n_receivers": 3
+                          },
+                          "evidence_tx_ids": [
+                            "60",
+                            "61"
+                          ]
+                        },
+                        {
+                          "id": 2,
+                          "name": "입금 후 송금",
+                          "values": {
+                            "recv_usd_24h": 600.0,
+                            "amount_usd": 1000.0,
+                            "recv_ratio": 0.6
+                          },
+                          "evidence_tx_ids": [
+                            "70"
+                          ]
+                        },
+                        {
+                          "id": 3,
+                          "name": "연쇄 이동",
+                          "values": {
+                            "chain_depth": 3
+                          },
+                          "evidence_tx_ids": [
+                            "70",
+                            "80",
+                            "81"
+                          ]
+                        },
+                        {
+                          "id": 4,
+                          "name": "금액 급증",
+                          "values": {
+                            "n_prior_sends": 5,
+                            "prior_median_usd": 80.0,
+                            "usd_to_median_ratio": 12.5
+                          },
+                          "evidence_tx_ids": []
+                        }
+                      ],
+                      "model_score": 3.2,
+                      "rank_in_day": 7,
+                      "model_run_id": "m1",
+                      "reviewer_opinion": {
+                        "opinion": "priority_report",
+                        "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                        "created_at": "2026-12-10T10:12:05",
+                        "by": "담당자A"
+                      },
+                      "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                      "reviewer_narrative": ""
+                    },
+                    "6_analysis_notes": {
+                      "related": [
+                        {
+                          "tx_id": "90",
+                          "hop": 1,
+                          "relation": "받은 계좌가 다시 보낸 돈",
+                          "after_target": true
+                        },
+                        {
+                          "tx_id": "70",
+                          "hop": 1,
+                          "relation": "보낸 계좌로 들어온 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "61",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "60",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "80",
+                          "hop": 2,
+                          "relation": "2단계 연결",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "81",
+                          "hop": 3,
+                          "relation": "③ 연쇄 이동 근거 3단계 입금",
+                          "after_target": false
+                        }
+                      ],
+                      "unknowns": [
+                        "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                        "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                        "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                      ],
+                      "notes": ""
+                    }
+                  },
+                  "citations": [],
+                  "validation": {
+                    "ok": true,
+                    "issues": []
+                  },
+                  "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다.",
+                  "validation_state": "validated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/{report_id}": {
+      "put": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "보고서 수정(새 버전)",
+        "description": "`base_version` 필수(최신 아니면 409). 검토자는 작성자 · 의견 작성자가 아니어야 함(422)",
+        "operationId": "edit_report_api_reports__report_id__put",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/report.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "report_id": "R-C-20220907-100",
+                  "case_id": "C-20220907-100",
+                  "tx_id": "100",
+                  "version": 1,
+                  "status": "draft",
+                  "created_at": "2026-12-10T10:15:00",
+                  "as_of": "2022-09-07T15:00:00",
+                  "author": "WhiteEye 템플릿 생성기",
+                  "sections": {
+                    "1_institution": {
+                      "name": "모의 보고기관 (시연용)"
+                    },
+                    "2_date_place": {
+                      "tx_time": "2022-09-07T13:05:00",
+                      "day": "2022-09-07",
+                      "channel": "ACH"
+                    },
+                    "3_counterparty": {
+                      "sender": "1:A",
+                      "receiver": "2:B"
+                    },
+                    "4_transaction": {
+                      "amount_paid": 1000.0,
+                      "payment_currency": "US Dollar",
+                      "amount_received": 1000.0,
+                      "receiving_currency": "US Dollar",
+                      "amount_usd": 1000.0,
+                      "payment_format": "ACH"
+                    },
+                    "5_suspicion_basis": {
+                      "criteria": [
+                        {
+                          "id": 1,
+                          "name": "분산 송금",
+                          "values": {
+                            "n_receivers": 3
+                          },
+                          "evidence_tx_ids": [
+                            "60",
+                            "61"
+                          ]
+                        },
+                        {
+                          "id": 2,
+                          "name": "입금 후 송금",
+                          "values": {
+                            "recv_usd_24h": 600.0,
+                            "amount_usd": 1000.0,
+                            "recv_ratio": 0.6
+                          },
+                          "evidence_tx_ids": [
+                            "70"
+                          ]
+                        },
+                        {
+                          "id": 3,
+                          "name": "연쇄 이동",
+                          "values": {
+                            "chain_depth": 3
+                          },
+                          "evidence_tx_ids": [
+                            "70",
+                            "80",
+                            "81"
+                          ]
+                        },
+                        {
+                          "id": 4,
+                          "name": "금액 급증",
+                          "values": {
+                            "n_prior_sends": 5,
+                            "prior_median_usd": 80.0,
+                            "usd_to_median_ratio": 12.5
+                          },
+                          "evidence_tx_ids": []
+                        }
+                      ],
+                      "model_score": 3.2,
+                      "rank_in_day": 7,
+                      "model_run_id": "m1",
+                      "reviewer_opinion": {
+                        "opinion": "priority_report",
+                        "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                        "created_at": "2026-12-10T10:12:05",
+                        "by": "담당자A"
+                      },
+                      "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                      "reviewer_narrative": ""
+                    },
+                    "6_analysis_notes": {
+                      "related": [
+                        {
+                          "tx_id": "90",
+                          "hop": 1,
+                          "relation": "받은 계좌가 다시 보낸 돈",
+                          "after_target": true
+                        },
+                        {
+                          "tx_id": "70",
+                          "hop": 1,
+                          "relation": "보낸 계좌로 들어온 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "61",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "60",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "80",
+                          "hop": 2,
+                          "relation": "2단계 연결",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "81",
+                          "hop": 3,
+                          "relation": "③ 연쇄 이동 근거 3단계 입금",
+                          "after_target": false
+                        }
+                      ],
+                      "unknowns": [
+                        "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                        "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                        "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                      ],
+                      "notes": ""
+                    }
+                  },
+                  "citations": [],
+                  "validation": {
+                    "ok": true,
+                    "issues": []
+                  },
+                  "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다.",
+                  "validation_state": "validated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/{report_id}/versions": {
+      "get": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "보고서 모든 버전",
+        "description": "오래된 순",
+        "operationId": "report_versions_api_reports__report_id__versions_get",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/report_versions.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "report_id": "R-C-20220907-100",
+                    "case_id": "C-20220907-100",
+                    "tx_id": "100",
+                    "version": 1,
+                    "status": "draft",
+                    "created_at": "2026-12-10T10:15:00",
+                    "as_of": "2022-09-07T15:00:00",
+                    "author": "WhiteEye 템플릿 생성기",
+                    "sections": {
+                      "1_institution": {
+                        "name": "모의 보고기관 (시연용)"
+                      },
+                      "2_date_place": {
+                        "tx_time": "2022-09-07T13:05:00",
+                        "day": "2022-09-07",
+                        "channel": "ACH"
+                      },
+                      "3_counterparty": {
+                        "sender": "1:A",
+                        "receiver": "2:B"
+                      },
+                      "4_transaction": {
+                        "amount_paid": 1000.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 1000.0,
+                        "receiving_currency": "US Dollar",
+                        "amount_usd": 1000.0,
+                        "payment_format": "ACH"
+                      },
+                      "5_suspicion_basis": {
+                        "criteria": [
+                          {
+                            "id": 1,
+                            "name": "분산 송금",
+                            "values": {
+                              "n_receivers": 3
+                            },
+                            "evidence_tx_ids": [
+                              "60",
+                              "61"
+                            ]
+                          },
+                          {
+                            "id": 2,
+                            "name": "입금 후 송금",
+                            "values": {
+                              "recv_usd_24h": 600.0,
+                              "amount_usd": 1000.0,
+                              "recv_ratio": 0.6
+                            },
+                            "evidence_tx_ids": [
+                              "70"
+                            ]
+                          },
+                          {
+                            "id": 3,
+                            "name": "연쇄 이동",
+                            "values": {
+                              "chain_depth": 3
+                            },
+                            "evidence_tx_ids": [
+                              "70",
+                              "80",
+                              "81"
+                            ]
+                          },
+                          {
+                            "id": 4,
+                            "name": "금액 급증",
+                            "values": {
+                              "n_prior_sends": 5,
+                              "prior_median_usd": 80.0,
+                              "usd_to_median_ratio": 12.5
+                            },
+                            "evidence_tx_ids": []
+                          }
+                        ],
+                        "model_score": 3.2,
+                        "rank_in_day": 7,
+                        "model_run_id": "m1",
+                        "reviewer_opinion": {
+                          "opinion": "priority_report",
+                          "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                          "created_at": "2026-12-10T10:12:05",
+                          "by": "담당자A"
+                        },
+                        "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                        "reviewer_narrative": ""
+                      },
+                      "6_analysis_notes": {
+                        "related": [
+                          {
+                            "tx_id": "90",
+                            "hop": 1,
+                            "relation": "받은 계좌가 다시 보낸 돈",
+                            "after_target": true
+                          },
+                          {
+                            "tx_id": "70",
+                            "hop": 1,
+                            "relation": "보낸 계좌로 들어온 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "61",
+                            "hop": 1,
+                            "relation": "보낸 계좌가 보낸 다른 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "60",
+                            "hop": 1,
+                            "relation": "보낸 계좌가 보낸 다른 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "80",
+                            "hop": 2,
+                            "relation": "2단계 연결",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "81",
+                            "hop": 3,
+                            "relation": "③ 연쇄 이동 근거 3단계 입금",
+                            "after_target": false
+                          }
+                        ],
+                        "unknowns": [
+                          "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                          "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                          "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                        ],
+                        "notes": ""
+                      }
+                    },
+                    "citations": [],
+                    "validation": {
+                      "ok": true,
+                      "issues": []
+                    },
+                    "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다.",
+                    "validation_state": "validated"
+                  },
+                  {
+                    "report_id": "R-C-20220907-100",
+                    "case_id": "C-20220907-100",
+                    "tx_id": "100",
+                    "version": 2,
+                    "previous_version": 1,
+                    "status": "reviewed",
+                    "created_at": "2026-12-10T10:40:21",
+                    "as_of": "2022-09-07T15:00:00",
+                    "author": "담당자A",
+                    "reviewer": "책임자B",
+                    "sections": {
+                      "1_institution": {
+                        "name": "모의 보고기관 (시연용)"
+                      },
+                      "2_date_place": {
+                        "tx_time": "2022-09-07T13:05:00",
+                        "day": "2022-09-07",
+                        "channel": "ACH"
+                      },
+                      "3_counterparty": {
+                        "sender": "1:A",
+                        "receiver": "2:B"
+                      },
+                      "4_transaction": {
+                        "amount_paid": 1000.0,
+                        "payment_currency": "US Dollar",
+                        "amount_received": 1000.0,
+                        "receiving_currency": "US Dollar",
+                        "amount_usd": 1000.0,
+                        "payment_format": "ACH"
+                      },
+                      "5_suspicion_basis": {
+                        "criteria": [
+                          {
+                            "id": 1,
+                            "name": "분산 송금",
+                            "values": {
+                              "n_receivers": 3
+                            },
+                            "evidence_tx_ids": [
+                              "60",
+                              "61"
+                            ]
+                          },
+                          {
+                            "id": 2,
+                            "name": "입금 후 송금",
+                            "values": {
+                              "recv_usd_24h": 600.0,
+                              "amount_usd": 1000.0,
+                              "recv_ratio": 0.6
+                            },
+                            "evidence_tx_ids": [
+                              "70"
+                            ]
+                          },
+                          {
+                            "id": 3,
+                            "name": "연쇄 이동",
+                            "values": {
+                              "chain_depth": 3
+                            },
+                            "evidence_tx_ids": [
+                              "70",
+                              "80",
+                              "81"
+                            ]
+                          },
+                          {
+                            "id": 4,
+                            "name": "금액 급증",
+                            "values": {
+                              "n_prior_sends": 5,
+                              "prior_median_usd": 80.0,
+                              "usd_to_median_ratio": 12.5
+                            },
+                            "evidence_tx_ids": []
+                          }
+                        ],
+                        "model_score": 3.2,
+                        "rank_in_day": 7,
+                        "model_run_id": "m1",
+                        "reviewer_opinion": {
+                          "opinion": "priority_report",
+                          "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                          "created_at": "2026-12-10T10:12:05",
+                          "by": "담당자A"
+                        },
+                        "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                        "reviewer_narrative": ""
+                      },
+                      "6_analysis_notes": {
+                        "related": [
+                          {
+                            "tx_id": "90",
+                            "hop": 1,
+                            "relation": "받은 계좌가 다시 보낸 돈",
+                            "after_target": true
+                          },
+                          {
+                            "tx_id": "70",
+                            "hop": 1,
+                            "relation": "보낸 계좌로 들어온 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "61",
+                            "hop": 1,
+                            "relation": "보낸 계좌가 보낸 다른 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "60",
+                            "hop": 1,
+                            "relation": "보낸 계좌가 보낸 다른 돈",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "80",
+                            "hop": 2,
+                            "relation": "2단계 연결",
+                            "after_target": false
+                          },
+                          {
+                            "tx_id": "81",
+                            "hop": 3,
+                            "relation": "③ 연쇄 이동 근거 3단계 입금",
+                            "after_target": false
+                          }
+                        ],
+                        "unknowns": [
+                          "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                          "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                          "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                        ],
+                        "notes": "계좌 개설일 · 거래 목적은 고객 확인 필요"
+                      }
+                    },
+                    "citations": [],
+                    "validation": {
+                      "ok": true,
+                      "issues": []
+                    },
+                    "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다.",
+                    "validation_state": "validated",
+                    "edit_reason": "계좌 개설일 확인 메모 추가"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transactions/{tx_id}/report": {
+      "get": {
+        "tags": [
+          "심사 의견 · 보고서"
+        ],
+        "summary": "거래의 최신 보고서",
+        "description": "없으면 404",
+        "operationId": "report_of_api_transactions__tx_id__report_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/report.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "report_id": "R-C-20220907-100",
+                  "case_id": "C-20220907-100",
+                  "tx_id": "100",
+                  "version": 1,
+                  "status": "draft",
+                  "created_at": "2026-12-10T10:15:00",
+                  "as_of": "2022-09-07T15:00:00",
+                  "author": "WhiteEye 템플릿 생성기",
+                  "sections": {
+                    "1_institution": {
+                      "name": "모의 보고기관 (시연용)"
+                    },
+                    "2_date_place": {
+                      "tx_time": "2022-09-07T13:05:00",
+                      "day": "2022-09-07",
+                      "channel": "ACH"
+                    },
+                    "3_counterparty": {
+                      "sender": "1:A",
+                      "receiver": "2:B"
+                    },
+                    "4_transaction": {
+                      "amount_paid": 1000.0,
+                      "payment_currency": "US Dollar",
+                      "amount_received": 1000.0,
+                      "receiving_currency": "US Dollar",
+                      "amount_usd": 1000.0,
+                      "payment_format": "ACH"
+                    },
+                    "5_suspicion_basis": {
+                      "criteria": [
+                        {
+                          "id": 1,
+                          "name": "분산 송금",
+                          "values": {
+                            "n_receivers": 3
+                          },
+                          "evidence_tx_ids": [
+                            "60",
+                            "61"
+                          ]
+                        },
+                        {
+                          "id": 2,
+                          "name": "입금 후 송금",
+                          "values": {
+                            "recv_usd_24h": 600.0,
+                            "amount_usd": 1000.0,
+                            "recv_ratio": 0.6
+                          },
+                          "evidence_tx_ids": [
+                            "70"
+                          ]
+                        },
+                        {
+                          "id": 3,
+                          "name": "연쇄 이동",
+                          "values": {
+                            "chain_depth": 3
+                          },
+                          "evidence_tx_ids": [
+                            "70",
+                            "80",
+                            "81"
+                          ]
+                        },
+                        {
+                          "id": 4,
+                          "name": "금액 급증",
+                          "values": {
+                            "n_prior_sends": 5,
+                            "prior_median_usd": 80.0,
+                            "usd_to_median_ratio": 12.5
+                          },
+                          "evidence_tx_ids": []
+                        }
+                      ],
+                      "model_score": 3.2,
+                      "rank_in_day": 7,
+                      "model_run_id": "m1",
+                      "reviewer_opinion": {
+                        "opinion": "priority_report",
+                        "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                        "created_at": "2026-12-10T10:12:05",
+                        "by": "담당자A"
+                      },
+                      "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
+                      "reviewer_narrative": ""
+                    },
+                    "6_analysis_notes": {
+                      "related": [
+                        {
+                          "tx_id": "90",
+                          "hop": 1,
+                          "relation": "받은 계좌가 다시 보낸 돈",
+                          "after_target": true
+                        },
+                        {
+                          "tx_id": "70",
+                          "hop": 1,
+                          "relation": "보낸 계좌로 들어온 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "61",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "60",
+                          "hop": 1,
+                          "relation": "보낸 계좌가 보낸 다른 돈",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "80",
+                          "hop": 2,
+                          "relation": "2단계 연결",
+                          "after_target": false
+                        },
+                        {
+                          "tx_id": "81",
+                          "hop": 3,
+                          "relation": "③ 연쇄 이동 근거 3단계 입금",
+                          "after_target": false
+                        }
+                      ],
+                      "unknowns": [
+                        "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
+                        "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
+                        "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
+                      ],
+                      "notes": ""
+                    }
+                  },
+                  "citations": [],
+                  "validation": {
+                    "ok": true,
+                    "issues": []
+                  },
+                  "disclaimer": "모의 의심거래 보고서 초안입니다. 실제 FIU 보고 양식이 아니며, 범죄를 확정하지 않습니다. AI 권고와 담당자 결정은 구분해 적었습니다.",
+                  "validation_state": "validated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews": {
+      "post": {
+        "tags": [
+          "담당자 의견"
+        ],
+        "summary": "담당자 의견 저장",
+        "description": "다시 저장하면 새 행이 쌓임(덮어쓰지 않음)",
+        "operationId": "add_review_api_reviews_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "담당자 의견"
+        ],
+        "summary": "그날 담당자 의견",
+        "operationId": "list_reviews_api_reviews_get",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/reviews.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "id": 10,
+                    "tx_id": "4100037",
+                    "day": "2022-09-09",
+                    "opinion": "investigate",
+                    "reason": "연쇄 이동 패턴, 상대 계좌 추가 확인 필요",
+                    "related_tx_ids": [
+                      "4105000",
+                      "4105001"
+                    ],
+                    "visible_until": "2022-09-10T00:00:00",
+                    "alert_received_at": "2026-12-09T14:58:40",
+                    "created_at": "2026-12-09T15:01:11",
+                    "by": "담당자A"
+                  },
+                  {
+                    "id": 11,
+                    "tx_id": "4100074",
+                    "day": "2022-09-09",
+                    "opinion": "priority_report",
+                    "reason": "단기간 분산 송금 후 재집결",
+                    "related_tx_ids": [
+                      "4105000",
+                      "4105001"
+                    ],
+                    "visible_until": "2022-09-10T00:00:00",
+                    "alert_received_at": "2026-12-09T14:58:40",
+                    "created_at": "2026-12-09T15:02:11"
+                  },
+                  {
+                    "id": 12,
+                    "tx_id": "4100148",
+                    "day": "2022-09-09",
+                    "opinion": "exclude",
+                    "reason": "정기 급여 이체로 확인",
+                    "related_tx_ids": [
+                      "4105000",
+                      "4105001"
+                    ],
+                    "visible_until": "2022-09-10T00:00:00",
+                    "alert_received_at": "2026-12-09T14:58:40",
+                    "created_at": "2026-12-09T15:04:11",
+                    "by": "담당자A"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews/{tx_id}/history": {
+      "get": {
+        "tags": [
+          "담당자 의견"
+        ],
+        "summary": "거래의 의견 이력",
+        "description": "오래된 순",
+        "operationId": "history_api_reviews__tx_id__history_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tx Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/review_history.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "id": 3,
+                    "tx_id": "4100037",
+                    "day": "2022-09-09",
+                    "opinion": "exclude",
+                    "reason": "급여 이체로 보임",
+                    "related_tx_ids": [
+                      "4105000",
+                      "4105001"
+                    ],
+                    "visible_until": "2022-09-10T00:00:00",
+                    "alert_received_at": "2026-12-09T14:58:40",
+                    "created_at": "2026-12-09T14:59:02",
+                    "by": "담당자A"
+                  },
+                  {
+                    "id": 10,
+                    "tx_id": "4100037",
+                    "day": "2022-09-09",
+                    "opinion": "investigate",
+                    "reason": "연쇄 이동 패턴, 상대 계좌 추가 확인 필요",
+                    "related_tx_ids": [
+                      "4105000",
+                      "4105001"
+                    ],
+                    "visible_until": "2022-09-10T00:00:00",
+                    "alert_received_at": "2026-12-09T14:58:40",
+                    "created_at": "2026-12-09T15:01:11"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/models": {
+      "get": {
+        "tags": [
+          "모델"
+        ],
+        "summary": "모델 카드 목록",
+        "operationId": "models_api_models_get",
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/models.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "model_run_id": "lgbm-rel-v1-s42",
+                    "model": "LightGBM (관계·이력 특성)",
+                    "train_period": "2022-09-01~2022-09-06",
+                    "data_version": "hi-small-v1",
+                    "val_metrics": {
+                      "ap": 0.445,
+                      "recall_at_500": 0.44
+                    },
+                    "created_at": "2026-12-11T18:00:00",
+                    "commit": "mock000",
+                    "_note": "mock: 수치는 예시"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/runs": {
+      "get": {
+        "tags": [
+          "연구 결과"
+        ],
+        "summary": "결과 묶음(manifest) 목록",
+        "description": "`WHITEEYE_RESEARCH_DIR`이 없으면 빈 목록. 조건은 모두 선택",
+        "operationId": "research_runs_api_research_runs_get",
+        "parameters": [
+          {
+            "name": "bank_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/research_runs.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "run_id": "a-070-e1-pending",
+                    "bank_id": "070",
+                    "scenario": "A",
+                    "model_id": "E1-LightGBM",
+                    "data_version": "pending",
+                    "split_version": "common_v1",
+                    "model_version": "pending",
+                    "feature_set": "pending",
+                    "seeds": [],
+                    "training_scope": "070 관여 9/2~5",
+                    "evaluation_scope": "070 관여 9/7~8",
+                    "candidate_count": 99452,
+                    "status": "not_run",
+                    "created_at": "2026-12-11T22:00:00+09:00",
+                    "notes": "미실행 형식 예시. 결과가 나오면 값을 채운다"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/metrics": {
+      "get": {
+        "tags": [
+          "연구 결과"
+        ],
+        "summary": "지표 행(S1)",
+        "description": "`status = not_run`이면 지표 값이 null → 화면은 N/A",
+        "operationId": "research_metrics_api_research_metrics_get",
+        "parameters": [
+          {
+            "name": "bank_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "k",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "K"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/research_metrics.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "bank_id": "070",
+                    "scenario": "A",
+                    "model_id": "E1-LightGBM",
+                    "day": "2022-09-07",
+                    "k": 500,
+                    "n_candidates": 49726,
+                    "status": "not_run",
+                    "run_id": "a-070-e1-pending"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/case-comparison": {
+      "get": {
+        "tags": [
+          "연구 결과"
+        ],
+        "summary": "같은 사례 비교 행(S2)",
+        "description": "`rank_global`은 C-ref에서만",
+        "operationId": "research_case_comparison_api_research_case_comparison_get",
+        "parameters": [
+          {
+            "name": "tx_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tx Id"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "name": "bank_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bank Id"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공 (예시: docs/mock/research_case_comparison.json)",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": [
+                  {
+                    "bank_id": "070",
+                    "tx_id": 0,
+                    "day": "2022-09-07",
+                    "scenario": "A",
+                    "model_id": "E1-LightGBM",
+                    "k": 500,
+                    "as_of": "2022-09-07T23:59",
+                    "observation_scope": "bank_involved",
+                    "status": "not_run",
+                    "run_id": "a-070-e1-pending"
+                  }
+                ]
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "LoadIn": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "title": "Day"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day"
+        ],
+        "title": "LoadIn"
+      },
+      "ReportCreate": {
+        "properties": {
+          "tx_id": {
+            "type": "string",
+            "title": "Tx Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tx_id"
+        ],
+        "title": "ReportCreate"
+      },
+      "ReportEdit": {
+        "properties": {
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "reviewer_narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Narrative"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "edit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Reason"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "reviewed"
+            ],
+            "title": "Status",
+            "default": "revised"
+          },
+          "base_version": {
+            "type": "integer",
+            "title": "Base Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "author",
+          "base_version"
+        ],
+        "title": "ReportEdit",
+        "description": "사람이 고칠 수 있는 것: 담당자 서술(reviewer_narrative) · 메모(notes) · 상태 · 검토자.\n생성 서술(narrative)과 사실 · 기준 · 점수 칸은 고칠 수 없다(보내면 422). 내용을 고치면 이유(edit_reason)가 필요하다."
+      },
+      "ReviewIn": {
+        "properties": {
+          "tx_id": {
+            "type": "string",
+            "title": "Tx Id"
+          },
+          "opinion": {
+            "type": "string",
+            "enum": [
+              "priority_report",
+              "investigate",
+              "exclude"
+            ],
+            "title": "Opinion"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tx_id",
+          "opinion",
+          "reason"
+        ],
+        "title": "ReviewIn"
+      },
+      "SpeedIn": {
+        "properties": {
+          "minutes_per_sec": {
+            "type": "integer",
+            "title": "Minutes Per Sec"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minutes_per_sec"
+        ],
+        "title": "SpeedIn"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "재생",
+      "description": "날짜 불러오기 · 재생 · 멈춤 · 속도. 응답은 모두 Snapshot"
+    },
+    {
+      "name": "검토 목록",
+      "description": "하루 마감 뒤 확정 목록 K건과 목록 밖 규칙 경보"
+    },
+    {
+      "name": "거래 근거",
+      "description": "관련 거래 · 심사 사실 요약(CaseFacts, RAG 입력)"
+    },
+    {
+      "name": "심사 의견 · 보고서",
+      "description": "AI 심사 의견(검증 후)과 모의 의심거래 보고서 버전"
+    },
+    {
+      "name": "담당자 의견",
+      "description": "담당자 판단 기록과 이력"
+    },
+    {
+      "name": "연구 결과",
+      "description": "AI가 미리 계산한 metrics · case_comparison · manifest(읽기 전용, 연구 화면 S1 · S2 전용)"
+    },
+    {
+      "name": "모델",
+      "description": "모델 카드"
+    },
+    {
+      "name": "운영",
+      "description": "Prometheus 지표"
+    }
+  ]
+}

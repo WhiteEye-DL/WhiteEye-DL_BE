@@ -74,6 +74,12 @@ services:
 
   api:
     <<: *be
+    environment:
+      <<: *be-env
+      WHITEEYE_RESEARCH_DIR: /research               # 연구 결과 묶음(manifest · metrics · case_comparison) 읽기 전용
+    volumes:
+      - whiteeye-data:/data
+      - ${WHITEEYE_RESEARCH_HOST_DIR:-./data/research}:/research:ro   # 호스트 폴더 — down -v 때 안 지워짐
     ports:
       - "8000:8000"
     depends_on:

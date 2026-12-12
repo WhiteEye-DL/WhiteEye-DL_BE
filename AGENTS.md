@@ -35,7 +35,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 서비스 구상 (spec, 최상위 기준) | `../../docs/서비스_구상_이상거래_모니터링.md` (v2.1) | git 밖 로컬 폴더. 통과 조건은 7-6 |
 | 구현 계획 (Task 목록) | `../../docs/superpowers/plans/2026-12-08-monitoring-mvp.md` | git 밖. Task마다 파일 · 인터페이스 · 테스트가 있음 |
 | 공통 개발 명세 (팀 기준) | [WhiteEye-DL.github.io `docs/common-spec` › spec/](https://github.com/WhiteEye-DL/WhiteEye-DL.github.io/tree/docs/common-spec/spec) | 연동 형식(CaseFacts · 심사 의견 · 보고서)은 INTERFACE_SPEC, 결정은 DECISIONS. Notion · Slack과 다르면 이 폴더를 따름 |
-| API 계약 | `docs/API.md` (v3.3) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
+| API 계약 | `docs/API.md` (v3.4) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
 | **운영 설계 (Kafka · Prometheus · Grafana)** | `docs/운영_설계.md` | 6b~6i 구현 기준. 저장소 안이라 어디서든 보임 |
 | 진행 장부 | `.superpowers/sdd/2026-12-08-monitoring-mvp/progress.md` | git에서 제외됨(로컬만). 아래 4절에 요약을 옮겨 둠 |
 
@@ -83,8 +83,8 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 5 보완 | 검증에 법령 조각(`WHITEEYE_LAWS_PATH`) 연결 · `kb_version` 기록 | #27 | 합쳐짐(12/11). 시연 방식(검색 연동 · `stored`)은 양대천 결정 대기 |
 | 6 | 모의 보고서 저장 · 수정 · 버전 API | #23 | 합쳐짐 |
 | 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 합쳐짐(12/11). FE #14와 같은 규칙 |
-| 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #30 | 리뷰 대기. 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
-| 방향 수정 2 | 연구 결과 읽기 전용 API (`metrics` · `case_comparison` · `manifest`) | — | 다음 순서. AI `exp/bank070-weekend`의 `docs/result_contract/fixtures/` 4세트로 먼저 만듦 |
+| 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #30 | 합쳐짐(12/12). 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
+| 방향 수정 2 | 연구 결과 읽기 전용 API (`/api/research/runs` · `metrics` · `case-comparison`, `WHITEEYE_RESEARCH_DIR`) + Swagger 설명 · `docs/openapi.json` (API v3.4) | #31 | 리뷰 대기. AI `exp/bank070-weekend` fixture 4세트 · 예비 결과 A · B1 통과. #30 병합 뒤 main과 맞춤 |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):

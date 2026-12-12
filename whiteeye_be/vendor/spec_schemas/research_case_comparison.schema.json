@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteeye-dl.github.io/spec/schemas/research_case_comparison.schema.json",
+  "title": "같은 사례 비교 한 행(S2)",
+  "description": "INTERFACE §7-3. 순위는 그 은행 평가 후보 안 순위(rank_in_bank). 전체 시야 순위(rank_global)는 C-ref 에서만 참고로 둔다. 정답 라벨 · 패턴 ID 금지.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "bank_id",
+    "tx_id",
+    "day",
+    "scenario",
+    "model_id",
+    "rank_in_bank",
+    "score",
+    "in_top_k",
+    "k",
+    "as_of",
+    "observation_scope",
+    "status",
+    "run_id"
+  ],
+  "properties": {
+    "bank_id": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "원본 은행 ID 문자열(예 \"070\"). 정수로 바꾸지 않는다(DATA §9-6)"
+    },
+    "tx_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "day": {
+      "type": "string",
+      "pattern": "^2022-09-0[78]$"
+    },
+    "scenario": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B1",
+        "C-ref"
+      ],
+      "description": "A = 070 은행 시야(필수), B1 = A + 공유 통계 1개(선택), C-ref = 기존 전체 시야 점수의 같은 후보 재채점(참고)"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rank_in_bank": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "rank_global": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "C-ref 전용 참고값"
+    },
+    "score": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "in_top_k": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "k": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "as_of": {
+      "type": "string",
+      "description": "점수 시점(INTERFACE §0)"
+    },
+    "observation_scope": {
+      "type": "string",
+      "enum": [
+        "bank_involved",
+        "bank_plus_shared_stats",
+        "all_banks"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "preliminary",
+        "final",
+        "not_run",
+        "reference"
+      ],
+      "description": "예비 · 확정 · 미실행 · 참고(C-ref처럼 조건이 다른 결과)"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
