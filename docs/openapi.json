@@ -3,7 +3,7 @@
   "info": {
     "title": "WhiteEye BE",
     "description": "WhiteEye 이상거래 모니터링 서비스 BE. 계약 원문은 `docs/API.md`, 응답 예시는 `docs/mock/`.\n\n- 과거 거래 재생 시연입니다(실시간 탐지 아님). 시각은 시간대 없는 ISO 8601 시뮬레이션 시각.\n- **정답(`true_label`) · 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**\n- 재생 상태는 WebSocket `/ws/replay`로 갱신됩니다(Swagger에는 안 나옴 — API.md 3장).\n",
-    "version": "3.5"
+    "version": "3.6"
   },
   "paths": {
     "/metrics": {
@@ -2570,7 +2570,7 @@
           "심사 의견 · 보고서"
         ],
         "summary": "모의 보고서 1판 만들기",
-        "description": "담당자 의견 없음 · 이미 있음 409",
+        "description": "담당자 의견 없음 · 지금 시야에 이미 있음 409",
         "operationId": "create_report_api_reports_post",
         "requestBody": {
           "content": {
@@ -2755,7 +2755,7 @@
           "심사 의견 · 보고서"
         ],
         "summary": "보고서 수정(새 버전)",
-        "description": "`base_version` 필수(최신 아니면 409). 검토자는 작성자 · 의견 작성자가 아니어야 함(422)",
+        "description": "`base_version` 필수(최신 아니면 409). 검토자는 작성자 · 의견 작성자가 아니어야 함(422). 다른 시야 보고서는 404",
         "operationId": "edit_report_api_reports__report_id__put",
         "parameters": [
           {
@@ -2951,7 +2951,7 @@
           "심사 의견 · 보고서"
         ],
         "summary": "보고서 모든 버전",
-        "description": "오래된 순",
+        "description": "오래된 순. 지금 시야의 보고서만(다른 시야 404)",
         "operationId": "report_versions_api_reports__report_id__versions_get",
         "parameters": [
           {
@@ -3287,7 +3287,7 @@
           "심사 의견 · 보고서"
         ],
         "summary": "거래의 최신 보고서",
-        "description": "없으면 404",
+        "description": "지금 시야의 보고서만. 없으면 404",
         "operationId": "report_of_api_transactions__tx_id__report_get",
         "parameters": [
           {
