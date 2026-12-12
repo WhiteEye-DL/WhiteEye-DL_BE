@@ -35,7 +35,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 서비스 구상 (spec, 최상위 기준) | `../../docs/서비스_구상_이상거래_모니터링.md` (v2.1) | git 밖 로컬 폴더. 통과 조건은 7-6 |
 | 구현 계획 (Task 목록) | `../../docs/superpowers/plans/2026-12-08-monitoring-mvp.md` | git 밖. Task마다 파일 · 인터페이스 · 테스트가 있음 |
 | 공통 개발 명세 (팀 기준) | [WhiteEye-DL.github.io `docs/common-spec` › spec/](https://github.com/WhiteEye-DL/WhiteEye-DL.github.io/tree/docs/common-spec/spec) | 연동 형식(CaseFacts · 심사 의견 · 보고서)은 INTERFACE_SPEC, 결정은 DECISIONS. Notion · Slack과 다르면 이 폴더를 따름 |
-| API 계약 | `docs/API.md` (v3.6) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
+| API 계약 | `docs/API.md` (v3.7) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
 | **운영 설계 (Kafka · Prometheus · Grafana)** | `docs/운영_설계.md` | 6b~6i 구현 기준. 저장소 안이라 어디서든 보임 |
 | 진행 장부 | `.superpowers/sdd/2026-12-08-monitoring-mvp/progress.md` | git에서 제외됨(로컬만). 아래 4절에 요약을 옮겨 둠 |
 
@@ -87,6 +87,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 방향 수정 2 | 연구 결과 읽기 전용 API (`/api/research/runs` · `metrics` · `case-comparison`, `WHITEEYE_RESEARCH_DIR`) + Swagger 설명 · `docs/openapi.json` (API v3.4) | #31 | 리뷰 대기. AI `exp/bank070-weekend` fixture 4세트 · 예비 결과 A · B1 통과. #30 병합 뒤 main과 맞춤 |
 | 방향 수정 3 | #30 남은 일 — CaseFacts 근거 상한 50 · 은행 시야 건수 문장 · `stored` 은행 시야 폴더 `view-070/` (API v3.5) | #32 | 리뷰 대기(#31 위에 쌓음). 템플릿 시야 문장에 `070` · `③`은 검증기가 막아 xfail 유지 — AI 검증기 과제 |
 | 방향 수정 4 | 모의 보고서를 은행 시야별로 저장 · 조회 (`reports.view_bank`, 은행 시야 ID `R-view-070-<case_id>`, API v3.6) | #33 | 리뷰 대기(#32 위에 쌓음) |
+| 방향 수정 5 | 담당자 의견 · 마감 기록(준법감시 지표)을 은행 시야별로 저장 · 조회 (API v3.7) | #34 | 리뷰 대기(#33 위에 쌓음) |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):

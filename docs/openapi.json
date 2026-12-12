@@ -3,7 +3,7 @@
   "info": {
     "title": "WhiteEye BE",
     "description": "WhiteEye 이상거래 모니터링 서비스 BE. 계약 원문은 `docs/API.md`, 응답 예시는 `docs/mock/`.\n\n- 과거 거래 재생 시연입니다(실시간 탐지 아님). 시각은 시간대 없는 ISO 8601 시뮬레이션 시각.\n- **정답(`true_label`) · 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**\n- 재생 상태는 WebSocket `/ws/replay`로 갱신됩니다(Swagger에는 안 나옴 — API.md 3장).\n",
-    "version": "3.6"
+    "version": "3.7"
   },
   "paths": {
     "/metrics": {
@@ -2570,7 +2570,7 @@
           "심사 의견 · 보고서"
         ],
         "summary": "모의 보고서 1판 만들기",
-        "description": "담당자 의견 없음 · 지금 시야에 이미 있음 409",
+        "description": "지금 시야에 담당자 의견 없음 · 이미 보고서 있음 409",
         "operationId": "create_report_api_reports_post",
         "requestBody": {
           "content": {
@@ -3511,6 +3511,7 @@
           "담당자 의견"
         ],
         "summary": "그날 담당자 의견",
+        "description": "지금 시야(`view_bank`)에서 저장한 의견만",
         "operationId": "list_reviews_api_reviews_get",
         "parameters": [
           {
@@ -3604,7 +3605,7 @@
           "담당자 의견"
         ],
         "summary": "거래의 의견 이력",
-        "description": "오래된 순",
+        "description": "오래된 순. 지금 시야에서 저장한 의견만",
         "operationId": "history_api_reviews__tx_id__history_get",
         "parameters": [
           {
