@@ -68,3 +68,14 @@ def test_scorer_and_audit_tasks_over_memory_bus(served, tmp_path):
         return log.tx_ids(run_id), set(some)
     got, want = asyncio.run(go())
     assert got == want
+
+
+def test_audit_saves_alerts_before_offset_is_committed(tmp_path):
+    """Kafka offset은 mark 처리가 끝난 뒤 커밋된다. 그 전에 경보가 파일에 저장돼 있어야 죽어도 빠지지 않는다."""
+    path = tmp_path / "audit.sqlite"
+    log = AuditLog(path)
+    for i in range(3):
+        log.record("run1", {"kind": "alert", "load": "L1", "tx_id": str(i), "day": DAY}, offset=i)
+    log.record("run1", {"kind": "mark", "load": "L1", "seq": 1, "t": "x", "n_sent": 3, "day": DAY}, offset=3)
+    with sqlite3.connect(path) as other:                         # 다른 연결에서 보이면 저장된 것
+        assert other.execute("SELECT COUNT(*) FROM alert_log").fetchone() == (3,)
