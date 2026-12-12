@@ -68,7 +68,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         app.state.case_facts = CaseFactsIndex(serving.txns, serving.scores, settings, related=index,
                                               view_bank=serving.view_bank)
         app.state.engine = ReplayEngine(serving, index, settings)
-        app.state.store = ReviewStore(settings.db_path)
+        app.state.store = ReviewStore(settings.db_path, serving.view_bank)
         app.state.reports = ReportStore(settings.db_path)
         app.state.assists = AssistStore(settings.db_path)
         app.state.generator = make_generator(settings.review_generator, settings.review_store)

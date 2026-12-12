@@ -13,15 +13,19 @@ from contextlib import contextmanager
 
 import pandas as pd
 import pytest
+from prometheus_client import CollectorRegistry
 
 from whiteeye_be.build import build
 from whiteeye_be.case_facts import CaseFactsIndex
 from whiteeye_be.config import Settings
 from whiteeye_be.contracts import load_serving
+from whiteeye_be.metrics import ComplianceCollector
 from whiteeye_be.prepare_model_sample import prepare_model_sample
 from whiteeye_be.related import RelatedIndex
 from whiteeye_be.reports import draft_from
 from whiteeye_be.review_assist import AssistStore, StoredGenerator, TemplateGenerator, assist, template_opinion
+from whiteeye_be.reviews import ReviewIn, ReviewStore
+from whiteeye_be.seed_reviews import seed_reviews
 
 VIEW, DAY, TX = "070", "2022-09-07", "100"
 AS_OF = pd.Timestamp("2022-09-07 23:59:59")
@@ -437,8 +441,8 @@ def test_F3_full_view_opinion_is_not_in_bank_screen_or_report(full, tmp_path):
 
 # ---------------------------------------------------------------- G. 모의 보고서도 시야별로 (#32 남은 일)
 @contextmanager
-def _served(data_dir, db):
-    """서빙 폴더를 띄워 하루를 마감하고 TX에 담당자 의견까지 저장한 API."""
+def _served(data_dir, db, reason="확인 필요"):
+    """서빙 폴더를 띄워 하루를 마감하고 TX에 담당자 의견(reason)까지 저장한 API. reason=None이면 의견은 안 남긴다."""
     from fastapi.testclient import TestClient
 
     from whiteeye_be.api import create_app
@@ -456,9 +460,13 @@ def _served(data_dir, db):
         c.post("/api/replay/play")
         st.engine.step(86_400)
         assert flush() == ["closed"]
-        res = c.post("/api/reviews", json={"tx_id": TX, "opinion": "investigate", "reason": "확인 필요"})
-        assert res.status_code == 201
+        if reason is not None:
+            assert _review(c, reason).status_code == 201
         yield c
+
+
+def _review(c, reason):
+    return c.post("/api/reviews", json={"tx_id": TX, "opinion": "investigate", "reason": reason})
 
 
 def _edit(c, rid, base, text):
@@ -536,3 +544,89 @@ def test_G4_reports_saved_before_the_view_column_count_as_full_view(full, bank, 
         assert c.post("/api/reports", json={"tx_id": TX}).status_code == 409
         v2 = _edit(c, old["report_id"], 1, "이어서 고침").json()
         assert c.get(f"/api/reports/{old['report_id']}/versions").json() == [old, v2]
+
+
+# ---------------------------------------------------------------- H. 담당자 의견 · 마감 기록도 시야별로 (#33 남은 일)
+def _review_in_queue(c):
+    items = c.get(f"/api/days/{DAY}/queue").json()["items"]
+    return next(r["review"] for r in items if r["tx_id"] == TX)
+
+
+def _reasons(rows):
+    return [r["reason"] for r in rows]
+
+
+def test_H1_full_view_opinion_is_not_in_bank_screen_or_report(full, bank, tmp_path):
+    """전체 시야 의견은 070 목록 · 의견 목록 · 이력 · 보고서에 안 나오고, 070 의견도 전체 시야에 안 나온다."""
+    db = tmp_path / "r.sqlite"
+    with _served(tmp_path / "full", db, "전체에서 본 사유"):
+        pass
+    with _served(tmp_path / "bank", db, None) as c:
+        assert _review_in_queue(c) is None
+        assert c.get("/api/reviews", params={"day": DAY}).json() == []
+        assert c.get(f"/api/reviews/{TX}/history").json() == []
+        assert c.post("/api/reports", json={"tx_id": TX}).status_code == 409    # 070 담당자 의견이 먼저
+        assert _review(c, "070에서 본 사유").status_code == 201
+        assert _basis(_new_report(c))["reviewer_opinion"]["reason"] == "070에서 본 사유"
+    with _served(tmp_path / "full", db, None) as c:
+        assert _review_in_queue(c) is not None
+        assert _reasons(c.get("/api/reviews").json()) == ["전체에서 본 사유"]
+        assert _reasons(c.get(f"/api/reviews/{TX}/history").json()) == ["전체에서 본 사유"]
+        assert _basis(_new_report(c))["reviewer_opinion"]["reason"] == "전체에서 본 사유"
+
+
+def _metric(store, name, **labels):
+    registry = CollectorRegistry()
+    registry.register(ComplianceCollector(store))
+    return registry.get_sample_value(f"whiteeye_{name}", {"sample": "false", **labels})
+
+
+def _opinion(store, tx):
+    store.add(ReviewIn(tx_id=tx, opinion="exclude", reason="정상 거래로 확인"), DAY, [], f"{DAY}T23:59:59", None)
+
+
+def test_H2_closing_one_view_keeps_the_other_views_review_metrics(tmp_path):
+    """070을 마감해도 전체 시야 마감 기록이 지워지지 않고, 미검토 건수는 자기 시야 의견만 센다."""
+    db = tmp_path / "r.sqlite"
+    of_full, of_bank = ReviewStore(db), ReviewStore(db, VIEW)
+    of_full.capture_day(DAY, [(str(i), [], True) for i in range(5)] + [("9", ["R-02"], False)])
+    _opinion(of_full, "0")
+    of_bank.capture_day(DAY, [(str(i), [], True) for i in range(3)])
+    of_bank.capture_day(DAY, [(str(i), [], True) for i in range(3)])      # 다시 마감해도 두 번 세지 않음
+    assert _metric(of_bank, "queue_pending", day=DAY) == 3
+    assert _metric(of_bank, "rule_outside", day=DAY) == 0
+    assert _metric(of_full, "queue_pending", day=DAY) == 4
+    assert _metric(of_full, "rule_outside", day=DAY) == 1
+
+
+def test_H3_sample_rows_are_shown_in_every_view(tmp_path):
+    """예시 데이터(sample=true)는 시야와 무관한 대시보드 예시라 어느 시야로 띄워도 보인다."""
+    db = tmp_path / "r.sqlite"
+    seed_reviews(ReviewStore(db), days=2, seed=7)
+    assert [len(x) for x in ReviewStore(db, VIEW).compliance_snapshot()] == \
+           [len(x) for x in ReviewStore(db).compliance_snapshot()] != [0, 0, 0]
+
+
+def test_H4_opinions_and_closes_saved_before_the_view_column_count_as_full_view(tmp_path):
+    """시야 칸이 없던 DB를 열어도 예전 의견 · 마감 기록은 전체 시야에 그대로 남는다. 두 번 열어도 된다."""
+    db = tmp_path / "old.sqlite"
+    with sqlite3.connect(db) as c:
+        c.executescript(f"""
+            CREATE TABLE reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, tx_id TEXT NOT NULL, day TEXT NOT NULL,
+              opinion TEXT NOT NULL, reason TEXT NOT NULL, related_tx_ids TEXT NOT NULL, visible_until TEXT NOT NULL,
+              alert_received_at TEXT, created_at TEXT NOT NULL);
+            CREATE TABLE compliance_days (day TEXT NOT NULL, is_sample INTEGER NOT NULL, closed_at REAL NOT NULL,
+              PRIMARY KEY (day, is_sample));
+            CREATE TABLE compliance_alerts (day TEXT NOT NULL, is_sample INTEGER NOT NULL, tx_id TEXT NOT NULL,
+              rule_ids TEXT NOT NULL, in_queue INTEGER NOT NULL, PRIMARY KEY (day, is_sample, tx_id));
+            INSERT INTO reviews VALUES (1, '{TX}', '{DAY}', 'exclude', '예전 사유', '[]', 't', NULL, '2026-12-10T10:00:00');
+            INSERT INTO compliance_days VALUES ('{DAY}', 0, 123.0);
+            INSERT INTO compliance_alerts VALUES ('{DAY}', 0, '{TX}', '[]', 1), ('{DAY}', 0, '101', '[]', 1);
+        """)
+    of_bank = ReviewStore(db, VIEW)
+    assert of_bank.history(TX) == [] and _metric(of_bank, "queue_pending", day=DAY) is None
+    of_bank.capture_day(DAY, [(TX, [], True)])
+    of_full = ReviewStore(db)
+    assert _reasons(of_full.history(TX)) == ["예전 사유"]
+    assert _metric(of_full, "queue_pending", day=DAY) == 1
+    assert _metric(of_full, "review_day_closed_timestamp_seconds", day=DAY) == 123.0
