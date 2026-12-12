@@ -162,7 +162,7 @@ def test_mock_is_a_valid_bundle():
 def test_openapi_file_is_current():
     """docs/openapi.json(Swagger)은 지금 코드와 같아야 함 — 어긋나면 `python -m whiteeye_be.openapi_docs`"""
     from whiteeye_be.openapi_docs import OPENAPI_FILE, dump
-    assert OPENAPI_FILE.read_text(encoding="utf-8") == dump()
+    assert json.loads(OPENAPI_FILE.read_text(encoding="utf-8")) == json.loads(dump())
 
 
 def test_swagger_ui_and_tags(client):
