@@ -35,7 +35,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 서비스 구상 (spec, 최상위 기준) | `../../docs/서비스_구상_이상거래_모니터링.md` (v2.1) | git 밖 로컬 폴더. 통과 조건은 7-6 |
 | 구현 계획 (Task 목록) | `../../docs/superpowers/plans/2026-12-08-monitoring-mvp.md` | git 밖. Task마다 파일 · 인터페이스 · 테스트가 있음 |
 | 공통 개발 명세 (팀 기준) | [WhiteEye-DL.github.io `docs/common-spec` › spec/](https://github.com/WhiteEye-DL/WhiteEye-DL.github.io/tree/docs/common-spec/spec) | 연동 형식(CaseFacts · 심사 의견 · 보고서)은 INTERFACE_SPEC, 결정은 DECISIONS. Notion · Slack과 다르면 이 폴더를 따름 |
-| API 계약 | `docs/API.md` (v2.2) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
+| API 계약 | `docs/API.md` (v3.3) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
 | **운영 설계 (Kafka · Prometheus · Grafana)** | `docs/운영_설계.md` | 6b~6i 구현 기준. 저장소 안이라 어디서든 보임 |
 | 진행 장부 | `.superpowers/sdd/2026-12-08-monitoring-mvp/progress.md` | git에서 제외됨(로컬만). 아래 4절에 요약을 옮겨 둠 |
 
@@ -52,7 +52,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 - 노션 문서에는 사람 이름 대신 역할 이름, 고치면 변경 이력 버전을 올린다
 - 사용자 이메일 등 개인정보를 외부 요청에 넣지 않는다
 
-## 4. 진행 상황 (2026-12-11 기준)
+## 4. 진행 상황 (2026-12-12 기준)
 
 | Task | 내용 | PR | 상태 |
 |---|---|---|---|
@@ -81,11 +81,15 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 5 | RAG 심사 의견 · 검증기 연결 (`review-assist`) | #25 | 합쳐짐. 검증기 사본 AI main `2dfc77b`, 9/7 500건 템플릿 전부 ready |
 | 5 보완 | 검증에 법령 조각(`WHITEEYE_LAWS_PATH`) 연결 · `kb_version` 기록 | #27 | 합쳐짐(12/11). 시연 방식(검색 연동 · `stored`)은 양대천 결정 대기 |
 | 6 | 모의 보고서 저장 · 수정 · 버전 API | #23 | 합쳐짐 |
-| 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 리뷰 대기. FE #14와 같은 규칙 |
+| 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 합쳐짐(12/11). FE #14와 같은 규칙 |
+| 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #PR | 리뷰 대기. 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
+| 방향 수정 2 | 연구 결과 읽기 전용 API (`metrics` · `case_comparison` · `manifest`) | — | 다음 순서. AI `exp/bank070-weekend`의 `docs/result_contract/fixtures/` 4세트로 먼저 만듦 |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
 - 목록 동점은 모델 `rank_in_day` 순 (tx_id 문자열 정렬 문제 회피)
+- 은행 시야 빌드: 거래를 원본 은행 문자열(`from_bank` · `to_bank`)로 **가장 먼저** 거르고, USD 환율은 거르기 전 전체 거래로 정한다(070은 통화가 다른 거래가 없음). 점수는 남은 거래만 날짜마다 1부터 다시 매긴다(전체 순위면 3K 필터에 다 걸려 빈 목록). 서빙 폴더 `view.json`이 API CaseFacts `view_bank`로 이어진다
+- 은행 시야 ③ · ⑤(D-F6): 보이는 근거로 충족 → true, 다른 은행 계좌에서 끊김 → null, 모두 070 계좌 → false. 판단 불가 이유 문장은 숫자 없이 써서 템플릿 의견 `missing_info`에도 남긴다
 - 서빙 빌드는 송신·수신 계좌와 거래 시각을 한 번 색인해 심사 기준 ①~⑤를 계산한다(경계 조건은 `criteria.py` 머리말). 비교 결과는 [운영 기록](docs/운영기록.md)에 남긴다.
 - 처리 건수(`processed`)는 분 단위 파일이 아니라 거래 시각으로 직접 셈 (분 단위는 t가 든 1분을 미리 셈)
 - API 테스트는 `create_app(settings, start_ticker=False)` — 1초 틱이 테스트와 경쟁하지 않게. 틱 경로는 uvicorn을 직접 띄워 확인함
