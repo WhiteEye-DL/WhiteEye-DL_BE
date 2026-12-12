@@ -9,3 +9,6 @@ httpx
 aiokafka
 prometheus-client
 jsonschema
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1

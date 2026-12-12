@@ -1,6 +1,9 @@
 """메시지 통로 약속. 운영은 KafkaBus, 테스트는 MemoryBus.
 
 토픽 이름은 stream.txn_topic / alerts_topic, 파티션 1개(순서 보장).
+
+헤더: send(..., headers={...})로 붙인 메시지는 consume에서 "_headers"(dict)로 돌아온다. 헤더가 없으면 그 키도 없다.
+지금 헤더를 쓰는 메시지는 시각 표지(mark)의 `traceparent` 하나뿐이다(tracing.py).
 """
 from __future__ import annotations
 
@@ -22,7 +25,8 @@ def loads(raw: bytes) -> dict:
 class Bus(Protocol):
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
-    async def send(self, topic: str, key: str | None, value: dict) -> None: ...
+    async def send(self, topic: str, key: str | None, value: dict,
+                   headers: dict[str, str] | None = None) -> None: ...
     def consume(self, topic: str, group: str | None) -> AsyncIterator[dict]: ...
 
 
@@ -31,21 +35,28 @@ class MemoryBus:
 
     def __init__(self):
         self._log: dict[str, list[dict]] = defaultdict(list)
+        self._hdr: dict[str, list[dict[str, str] | None]] = defaultdict(list)
         self._pos: dict[tuple[str, str], int] = defaultdict(int)
         self._new = asyncio.Event()
 
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
 
-    def put(self, topic: str, value: dict) -> None:
+    def put(self, topic: str, value: dict, headers: dict[str, str] | None = None) -> None:
         self._log[topic].append(loads(dumps(value)))
+        self._hdr[topic].append(dict(headers) if headers else None)
         self._new.set()
 
-    async def send(self, topic: str, key: str | None, value: dict) -> None:
-        self.put(topic, value)
+    async def send(self, topic: str, key: str | None, value: dict,
+                   headers: dict[str, str] | None = None) -> None:
+        self.put(topic, value, headers)
 
     def log(self, topic: str) -> list[dict]:
         return self._log[topic]
+
+    def headers(self, topic: str) -> list[dict[str, str] | None]:
+        """log(topic)와 같은 순서의 헤더 (없으면 None)"""
+        return self._hdr[topic]
 
     def poll(self, topic: str, group: str) -> list[dict]:
         start = self._pos[(topic, group)]
@@ -59,7 +70,8 @@ class MemoryBus:
         while True:
             start = self._pos[(topic, group)]
             for i, m in enumerate(self.poll(topic, group)):
-                yield {**m, "_offset": start + i}
+                h = self._hdr[topic][start + i]
+                yield {**m, "_offset": start + i, **({"_headers": dict(h)} if h else {})}
             self._new.clear()
             await self._new.wait()
 
@@ -102,8 +114,10 @@ class KafkaBus:
         if self._producer:
             await self._producer.stop()
 
-    async def send(self, topic: str, key: str | None, value: dict) -> None:
-        await self._producer.send(topic, value, key=key)
+    async def send(self, topic: str, key: str | None, value: dict,
+                   headers: dict[str, str] | None = None) -> None:
+        kafka_headers = [(k, v.encode("utf-8")) for k, v in headers.items()] if headers else None
+        await self._producer.send(topic, value, key=key, headers=kafka_headers)
 
     async def flush(self) -> None:
         await self._producer.flush()
@@ -125,7 +139,8 @@ class KafkaBus:
             await c.position(tp)  # 끝 위치를 지금 확정 — 이후 보낸 것부터 받음
         try:
             async for rec in c:
-                yield {**rec.value, "_offset": rec.offset}
+                h = {k: v.decode("utf-8") for k, v in rec.headers} if rec.headers else None
+                yield {**rec.value, "_offset": rec.offset, **({"_headers": h} if h else {})}
                 if group and rec.value.get("kind") == "mark":
                     if self._producer:
                         await self._producer.flush()

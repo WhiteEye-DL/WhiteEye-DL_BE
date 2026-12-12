@@ -391,7 +391,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "단계별 틱 시간 p95",
-      "description": "",
+      "description": "점(exemplar)을 누르면 그 틱의 추적이 열린다: 보내기 → scorer → 반영 → 화면 전송 4구간 시간",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -410,7 +410,8 @@
           },
           "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(whiteeye_tick_duration_seconds_bucket[1m])))",
           "legendFormat": "{{stage}}",
-          "refId": "A"
+          "refId": "A",
+          "exemplar": true
         }
       ],
       "fieldConfig": {
@@ -468,6 +469,51 @@
             ]
           }
         },
+        "overrides": []
+      }
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "추적 — 틱 하나가 화면까지 가는 길",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false
+    },
+    {
+      "id": 103,
+      "type": "table",
+      "title": "느린 틱 (추적, 50ms 넘은 것)",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "description": "tick.publish에서 시작한 추적 중 전체가 50ms를 넘은 것. Trace ID를 누르면 4구간 시간이 보인다",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "refId": "A",
+          "queryType": "traceql",
+          "limit": 20,
+          "tableType": "traces",
+          "query": "{ name = \"tick.publish\" } && { traceDuration > 50ms }"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
         "overrides": []
       }
     }

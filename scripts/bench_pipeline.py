@@ -6,6 +6,8 @@
     docker compose up -d --wait kafka
     python -m whiteeye_be.fake_data --out data/bench_inputs --seed 7 --background 100000
     python scripts/bench_pipeline.py --inputs data/bench_inputs --day 2022-09-09 --speed 60
+
+추적 비용(Task 6i)을 잴 때는 WHITEEYE_TRACING=on · OTEL_EXPORTER_OTLP_ENDPOINT=http://<tempo>:4318 을 주고 같은 명령을 돌린다.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from whiteeye_be import tracing
 from whiteeye_be.build import usd_rates
 from whiteeye_be.bus import KafkaBus
 from whiteeye_be.config import SPEEDS
@@ -42,6 +45,7 @@ def load(inputs: Path) -> tuple[Serving, dict[str, dict]]:
 def scorer_process(inputs: Path, run_id: str, bootstrap: str) -> None:
     """compose처럼 scorer는 별도 프로세스 (같은 프로세스면 CPU를 나눠 써서 보내기가 느려 보임)"""
     _, scored = load(inputs)
+    tracing.setup("whiteeye-scorer")
 
     async def go():
         bus = KafkaBus(bootstrap, [txn_topic(run_id), alerts_topic(run_id)])
@@ -109,6 +113,7 @@ def main():
     ap.add_argument("--kafka", default="localhost:9092")
     ap.add_argument("--label", default="")
     a = ap.parse_args()
+    tracing.setup("whiteeye-api")
     serving, scored = load(a.inputs)
     n = int((serving.txns["day"] == a.day).sum())
     print(f"거래 {n:,}건/일 · 속도 1초={a.speed}분 · 파티션 1")
