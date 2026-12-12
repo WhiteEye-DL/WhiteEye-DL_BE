@@ -15,8 +15,11 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client.openmetrics.exposition import CONTENT_TYPE_LATEST as OPENMETRICS_TYPE
+from prometheus_client.openmetrics.exposition import generate_latest as generate_openmetrics
 from pydantic import BaseModel, field_validator
 
+from . import tracing
 from .bus import Bus, KafkaBus
 from .case_facts import CaseFactsIndex
 from .config import Settings
@@ -93,6 +96,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
 
     app = FastAPI(title="WhiteEye BE", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    tracing.setup("whiteeye-api")          # WHITEEYE_TRACING=on일 때만 (Task 6i)
+    tracing.instrument_fastapi(app)
     m = app.state.metrics = Metrics()
 
     @app.middleware("http")
@@ -107,7 +112,10 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         return response
 
     @app.get("/metrics")
-    def metrics_endpoint():
+    def metrics_endpoint(request: Request):
+        # Prometheus가 OpenMetrics를 달라고 하면 그 형식으로 — 틱 시간 exemplar(trace_id)는 이 형식에만 실린다
+        if "application/openmetrics-text" in request.headers.get("accept", ""):
+            return Response(generate_openmetrics(m.registry), media_type=OPENMETRICS_TYPE)
         return Response(generate_latest(m.registry), media_type=CONTENT_TYPE_LATEST)
 
     def handle(msg: dict) -> list[str]:
@@ -121,7 +129,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         t0 = time.perf_counter()
         events = e.apply(msg)
         if current and msg.get("kind") == "mark":
-            m.tick.labels(stage="apply").observe(time.perf_counter() - t0)
+            m.tick.labels(stage="apply").observe(time.perf_counter() - t0, tracing.exemplar())
             m.lag.set(e.lag_seconds())
         if "closed" in events:
             cq = app.state.serving.close_queue
@@ -176,9 +184,9 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     async def publish_pending() -> None:
         e = engine()
         while (w := e.take_window()) is not None:
-            t0 = time.perf_counter()
-            m.published.inc(await publish_window(app.state.bus, app.state.publisher, settings.run_id, *w))
-            m.tick.labels(stage="publish").observe(time.perf_counter() - t0)
+            m.published.inc(await publish_window(
+                app.state.bus, app.state.publisher, settings.run_id, *w,
+                observe=lambda secs: m.tick.labels(stage="publish").observe(secs, tracing.exemplar())))
         m.replay_t.set(e.t.timestamp())
 
     async def broadcast() -> None:
@@ -191,7 +199,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
                 await ws.send_json(msg)
             except Exception:
                 app.state.clients.discard(ws)
-        m.tick.labels(stage="broadcast").observe(time.perf_counter() - t0)
+        m.tick.labels(stage="broadcast").observe(time.perf_counter() - t0, tracing.exemplar())
 
     def any_row(tx_id: str, rank: int | None) -> dict:
         t = app.state.txns_by_tx.loc[tx_id]

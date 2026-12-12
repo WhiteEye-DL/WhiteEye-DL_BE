@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 
+from . import tracing
 from .bus import KafkaBus
 from .config import Settings
 from .contracts import load_serving
@@ -17,6 +18,7 @@ from .stream import SCORER_GROUP, alerts_topic, run_scorer, scores_by_id, txn_to
 
 def main() -> None:
     s = Settings.from_env()
+    tracing.setup("whiteeye-scorer")       # WHITEEYE_TRACING=on일 때만 (Task 6i)
     scores = scores_by_id(load_serving(s.data_dir))
 
     async def go():
@@ -28,6 +30,7 @@ def main() -> None:
         finally:
             hb.cancel()
             await bus.stop()
+            tracing.reset()                # 묶어 둔 스팬을 마저 보낸다
 
     asyncio.run(go())
 
