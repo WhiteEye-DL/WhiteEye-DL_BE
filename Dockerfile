@@ -6,6 +6,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY whiteeye_be ./whiteeye_be
+COPY docs/mock ./docs/mock
 ENV PYTHONUNBUFFERED=1 \
     WHITEEYE_KAFKA=kafka:29092 \
     WHITEEYE_DATA_DIR=/data/serve \

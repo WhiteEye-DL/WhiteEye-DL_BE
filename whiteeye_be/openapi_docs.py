@@ -80,7 +80,7 @@ def annotate(app: FastAPI) -> None:
             tag, summary, description, mock = ROUTES[key]
             route.tags, route.summary = [tag], summary
             route.description = description or route.description
-            if mock:
+            if mock and (MOCK / mock).exists():  # 예시 파일이 없는 환경(이미지 등)에서도 앱은 뜬다
                 example = json.loads((MOCK / mock).read_text(encoding="utf-8"))
                 route.responses = {**route.responses, route.status_code or 200: {
                     "description": "성공 (예시: docs/mock/" + mock + ")",
