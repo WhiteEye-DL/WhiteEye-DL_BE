@@ -82,7 +82,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 5 보완 | 검증에 법령 조각(`WHITEEYE_LAWS_PATH`) 연결 · `kb_version` 기록 | #27 | 합쳐짐(12/11). 시연 방식(검색 연동 · `stored`)은 양대천 결정 대기 |
 | 6 | 모의 보고서 저장 · 수정 · 버전 API | #23 | 합쳐짐 |
 | 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 합쳐짐(12/11). FE #14와 같은 규칙 |
-| 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #PR | 리뷰 대기. 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
+| 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #30 | 리뷰 대기. 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
 | 방향 수정 2 | 연구 결과 읽기 전용 API (`metrics` · `case_comparison` · `manifest`) | — | 다음 순서. AI `exp/bank070-weekend`의 `docs/result_contract/fixtures/` 4세트로 먼저 만듦 |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
