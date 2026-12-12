@@ -2,7 +2,7 @@
 
 생성기는 `generate(case_facts, retrieved) -> review_opinion` 한 가지 모양이다. 유료 LLM API는 부르지 않는다(D-F2).
 - template: CaseFacts 값으로 만든 템플릿 문장(값 주소 refs를 붙임). 항상 쓸 수 있고, 검증 실패 때 대체 문장으로도 쓴다.
-- stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`에서 읽는다(이재혁 생성 시험 결과).
+- stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`(은행 시야는 `<폴더>/view-070/`)에서 읽는다(이재혁 생성 시험 결과).
 
 검증은 AI 저장소 `feat/review-validator`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
 법령 조각 파일(`laws.jsonl`, 저장소 밖)을 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)을 원문과 대조한다.
@@ -33,6 +33,8 @@ def _tx(t: str) -> str:
 def _template_facts(f: dict) -> list[dict]:
     t, tid = f["target"], f["target"]["tx_id"]
     a = f["aggregates"]
+    # 은행 시야면 건수가 그 은행에서 보이는 거래만 센 값이다(다른 은행 계좌의 타행 거래는 빠짐). 은행 번호는 숫자라 쓰지 않는다.
+    scope = "이 은행에서 보이는 거래로 " if f.get("view_bank") is not None else ""
     out = [{
         "text": (f"거래 {_tx(tid)}는 {t['timestamp'][:16].replace('T', ' ')}에 {t['sender']} 계좌에서 "
                  f"{t['receiver']} 계좌로 {t['amount_paid']:,.2f} {t['payment_currency']}를 "
@@ -43,11 +45,11 @@ def _template_facts(f: dict) -> list[dict]:
         "text": f"USD로 환산하면 약 {t['amount_usd']:,.2f} USD입니다.",
         "refs": [f"tx:{tid}.amount_usd"],
     }, {
-        "text": (f"보내는 계좌는 직전 하루 동안 {a['sender_out_24h_count']}건을 보내고 "
+        "text": (f"보내는 계좌는 {scope}직전 하루 동안 {a['sender_out_24h_count']}건을 보내고 "
                  f"{a['sender_in_24h_count']}건을 받았습니다."),
         "refs": ["agg:sender_out_24h_count", "agg:sender_in_24h_count"],
     }, {
-        "text": f"받는 계좌는 직전 하루 동안 {a['receiver_in_24h_count']}건을 받았습니다.",
+        "text": f"받는 계좌는 {scope}직전 하루 동안 {a['receiver_in_24h_count']}건을 받았습니다.",
         "refs": ["agg:receiver_in_24h_count"],
     }]
     return out
@@ -116,14 +118,24 @@ class TemplateGenerator:
 
 
 class StoredGenerator:
-    """`<root>/<case_id>.json`을 읽는다. 없으면 None(생성 불가)."""
+    """저장본을 읽는다. 없으면 None(생성 불가).
+
+    - 전체 시야 CaseFacts(`view_bank: null`): `<root>/<case_id>.json`
+    - 은행 시야 CaseFacts(`view_bank: "070"`): `<root>/view-070/<case_id>.json`
+    같은 case_id라도 시야가 다르면 사실 · 근거가 달라서, 전체 시야로 만든 의견이 은행 화면 · 보고서에 나오지 않게 폴더를 나눈다.
+    """
     mode = "stored"
 
     def __init__(self, root: Path):
         self.root = Path(root)
 
+    def path_for(self, case_facts: dict) -> Path:
+        view = case_facts.get("view_bank")
+        folder = self.root if view is None else self.root / f"view-{view}"
+        return folder / f"{case_facts['case_id']}.json"
+
     def generate(self, case_facts: dict, retrieved: list[dict]) -> dict | None:
-        p = self.root / f"{case_facts['case_id']}.json"
+        p = self.path_for(case_facts)
         if not p.exists():
             return None
         return json.loads(p.read_text(encoding="utf-8"))
@@ -222,7 +234,10 @@ def law_kb_for(mode: str, laws_path: Path | None) -> LawKB | None:
 
 
 class AssistStore:
-    """생성 · 검증 결과를 쌓아 둔다(덮어쓰지 않음). 화면은 가장 최근 것을 읽는다."""
+    """생성 · 검증 결과를 쌓아 둔다(덮어쓰지 않음). 화면은 지금 시야(`view_bank`)의 가장 최근 것을 읽는다.
+
+    같은 거래라도 시야가 다르면 사실 · 근거가 달라서, 시야를 같이 저장하고 같은 시야끼리만 읽는다
+    (전체 시야는 NULL). 시야 칸이 없던 때 저장한 행은 전체 시야로 본다."""
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -231,15 +246,17 @@ class AssistStore:
             c.execute("CREATE TABLE IF NOT EXISTS review_assist (id INTEGER PRIMARY KEY AUTOINCREMENT,"
                       " tx_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL)")
             c.execute("CREATE INDEX IF NOT EXISTS review_assist_tx ON review_assist(tx_id)")
+            if "view_bank" not in {row[1] for row in c.execute("PRAGMA table_info(review_assist)")}:
+                c.execute("ALTER TABLE review_assist ADD COLUMN view_bank TEXT")
 
-    def add(self, tx_id: str, body: dict) -> dict:
+    def add(self, tx_id: str, body: dict, view_bank: str | None) -> dict:
         with sqlite3.connect(self.db_path) as c:
-            c.execute("INSERT INTO review_assist (tx_id, body, created_at) VALUES (?,?,?)",
-                      (tx_id, json.dumps(body, ensure_ascii=False), body["generated_at"]))
+            c.execute("INSERT INTO review_assist (tx_id, body, created_at, view_bank) VALUES (?,?,?,?)",
+                      (tx_id, json.dumps(body, ensure_ascii=False), body["generated_at"], view_bank))
         return body
 
-    def latest(self, tx_id: str) -> dict | None:
+    def latest(self, tx_id: str, view_bank: str | None) -> dict | None:
         with sqlite3.connect(self.db_path) as c:
-            row = c.execute("SELECT body FROM review_assist WHERE tx_id=? ORDER BY id DESC LIMIT 1",
-                            (tx_id,)).fetchone()
+            row = c.execute("SELECT body FROM review_assist WHERE tx_id=? AND view_bank IS ? ORDER BY id DESC LIMIT 1",
+                            (tx_id, view_bank)).fetchone()
         return json.loads(row[0]) if row else None

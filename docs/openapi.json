@@ -3,7 +3,7 @@
   "info": {
     "title": "WhiteEye BE",
     "description": "WhiteEye 이상거래 모니터링 서비스 BE. 계약 원문은 `docs/API.md`, 응답 예시는 `docs/mock/`.\n\n- 과거 거래 재생 시연입니다(실시간 탐지 아님). 시각은 시간대 없는 ISO 8601 시뮬레이션 시각.\n- **정답(`true_label`) · 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**\n- 재생 상태는 WebSocket `/ws/replay`로 갱신됩니다(Swagger에는 안 나옴 — API.md 3장).\n",
-    "version": "3.4"
+    "version": "3.5"
   },
   "paths": {
     "/metrics": {

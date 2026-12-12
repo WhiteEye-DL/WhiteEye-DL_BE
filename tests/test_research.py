@@ -168,7 +168,7 @@ def test_openapi_file_is_current():
 def test_swagger_ui_and_tags(client):
     assert client.get("/docs").status_code == 200
     spec = client.get("/openapi.json").json()
-    assert spec["info"]["version"] == "3.4"
+    assert spec["info"]["version"] == "3.5"
     op = spec["paths"]["/api/research/metrics"]["get"]
     assert op["tags"] == ["연구 결과"]
     assert op["responses"]["200"]["content"]["application/json"]["example"][0]["status"] == "not_run"

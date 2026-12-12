@@ -18,6 +18,9 @@ from .criteria import MIN_PRIOR_SENDS, WINDOW, CriteriaIndex
 from .related import NotVisible, RelatedIndex, relation_label
 
 CRITERIA_VERSION = "be-v3-c1to5"
+# 한 기준에 붙이는 근거 거래 수 상한. 허브 계좌는 하루 1만 건 넘게 보내서(070 ① 최대 18,588건) CaseFacts가 수백 KB가 된다.
+# 넘치면 이번 거래에 가까운(나중) 것만 남기고 unknowns에 원래 건수를 적는다. 판정 값(values)은 전체로 계산한 그대로다.
+EVIDENCE_LIMIT = 50
 
 _ISO = "%Y-%m-%dT%H:%M:%S"
 _ALWAYS_UNKNOWN = [
@@ -82,7 +85,7 @@ class CaseFactsIndex:
         explained = self.criteria.explain(tx_id)
         criteria = [{"id": c["id"], "met": c["met"],
                      "values": {k: (v if isinstance(v, int) else _num(v)) for k, v in c["values"].items()},
-                     "evidence_tx_ids": [self.criteria.tx_id_at(r) for r in c["evidence_rows"]]}
+                     "evidence_tx_ids": [self.criteria.tx_id_at(r) for r in c["evidence_rows"][-EVIDENCE_LIMIT:]]}
                     for c in explained]
 
         return {
@@ -97,7 +100,7 @@ class CaseFactsIndex:
             "criteria": criteria,
             "related": self._related(tx_id, anchor, tx_time, as_of, criteria),
             "aggregates": self._aggregates(tx_id, anchor, tx_time),
-            "unknowns": self._unknowns(anchor, tx_time, explained),
+            "unknowns": self._unknowns(anchor, tx_time, explained) + _capped_notes(explained),
             "criteria_version": CRITERIA_VERSION,
         }
 
@@ -164,3 +167,12 @@ class CaseFactsIndex:
             if met[5] is None:
                 out.append("여러 계좌에서 모임: 받는 계좌가 다른 은행 계좌라 이 은행에서 보이는 송금만 셌고 판단하지 않음")
         return out
+
+
+_CRITERION_NAMES = {1: "① 분산 송금", 2: "② 입금 후 송금", 3: "③ 연쇄 이동", 4: "④ 금액 급증", 5: "⑤ 여러 계좌에서 모임"}
+
+
+def _capped_notes(explained) -> list[str]:
+    return [f"{_CRITERION_NAMES[c['id']]}: 근거 거래 {len(c['evidence_rows']):,}건 중 이번 거래에 가까운 "
+            f"{EVIDENCE_LIMIT}건만 붙임(판정 값은 전체로 계산)"
+            for c in explained if len(c["evidence_rows"]) > EVIDENCE_LIMIT]

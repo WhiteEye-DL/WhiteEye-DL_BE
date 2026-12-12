@@ -1,4 +1,4 @@
-# API 계약 v3.4 (2026-12-12)
+# API 계약 v3.5 (2026-12-12)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -88,7 +88,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/reviews?day=2022-09-09` | — | `[Review]` ([reviews](mock/reviews.json)) | — |
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
 | `POST /api/transactions/{tx_id}/review-assist` | — | 심사 의견 생성 · 검증 결과 ([review_assist](mock/review_assist.json)) | 안 보이는 거래 404, 생성 불가(저장된 의견 없음) 503 |
-| `GET /api/transactions/{tx_id}/review-assist` | — | 가장 최근 결과 | 없으면 404 |
+| `GET /api/transactions/{tx_id}/review-assist` | — | 지금 시야(`view_bank`)로 만든 가장 최근 결과 | 없으면 404(다른 시야로 만든 의견만 있어도 404) |
 | `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 이미 보고서 있음 409, 안 보이는 거래 404 |
 | `PUT /api/reports/{report_id}` | `{"author","base_version","reviewer"?,"reviewer_narrative"?,"notes"?,"edit_reason"?,"status"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 · `base_version` 없음 · 서술 · 메모를 고치는데 `edit_reason` 없음 · 고칠 수 없는 칸(`narrative` 등)을 보냄 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
 | `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
@@ -126,7 +126,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 형식은 공통 연동 명세 §2와 `schemas/case_facts.schema.json`을 따릅니다([예시](mock/case_facts.json)). 숫자는 모두 서버가 계산하고, LLM은 계산하지 않습니다.
 
 - `as_of`는 지금 `visible_until`입니다. 이 시각 뒤 거래는 `related` · 근거 · 집계 어디에도 넣지 않습니다.
-- `criteria`: 서빙 파일의 심사 기준 ①~⑤와 같은 판정(`criteria_version: "be-v3-c1to5"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. 경계 조건(2026-12-10 합의):
+- `criteria`: 서빙 파일의 심사 기준 ①~⑤와 같은 판정(`criteria_version: "be-v3-c1to5"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. 근거 거래는 기준마다 **최대 50건**(이번 거래에 가까운 것)이고, 넘치면 `unknowns`에 원래 건수를 적습니다(판정 값은 전체로 계산). 은행 시야면 템플릿 의견의 계좌 건수 문장에 「이 은행에서 보이는 거래로」를 붙입니다. 경계 조건(2026-12-10 합의):
   - 24시간 창은 `[tx_time − 24h, tx_time이 든 분의 시작)` — 같은 분 거래는 앞뒤를 알 수 없어 뺍니다(③ 연쇄 · ④ 이력도 같음)
   - ② 입금 후 송금: `{recv_usd_24h, amount_usd, recv_ratio}` — USD 환산값으로 비교
   - ④ 금액 급증: `{n_prior_sends, prior_median_usd, usd_to_median_ratio}`. 자기 이체와 환산값 없는 이전 송금을 제외하고, 환산된 이력이 3건 미만이거나 이번 송금을 환산할 수 없으면 `met: null`(판단 불가)
@@ -159,7 +159,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
   "facts_replaced_by_template": false }
 ```
 
-- 생성 방식(`WHITEEYE_REVIEW_GENERATOR`): `template`(기본, CaseFacts 값으로 만든 문장 + 값 주소) · `stored`(`WHITEEYE_REVIEW_STORE/<case_id>.json`, 하위 에이전트 생성 결과). 유료 LLM API는 부르지 않습니다.
+- 생성 방식(`WHITEEYE_REVIEW_GENERATOR`): `template`(기본, CaseFacts 값으로 만든 문장 + 값 주소) · `stored`(전체 시야는 `WHITEEYE_REVIEW_STORE/<case_id>.json`, 은행 시야(`view_bank: "070"`)는 `WHITEEYE_REVIEW_STORE/view-070/<case_id>.json` — 전체 시야로 만든 저장본이 은행 화면 · 보고서에 나오지 않게 나눔, 하위 에이전트 생성 결과). 유료 LLM API는 부르지 않습니다.
 - 검증기는 AI 저장소 `feat/review-validator` 사본(`whiteeye_be/vendor/review_validator`, 출처 커밋은 SOURCE.md)입니다.
 - 법령 인용 검증(`WHITEEYE_LAWS_PATH`): 법령 조각 파일 `laws.jsonl`(가공 데이터, 저장소 밖 · 팀 드라이브) 경로를 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)의 조 · 인용문을 원문과 대조합니다. 주지 않으면 조각 ID를 모르는 문서(`CITATION_UNKNOWN_DOC`)로 보고 숨깁니다. 그래서 `stored`는 이 경로가 없거나 파일이 없으면 **서버가 시작하지 않습니다**. `template`은 인용이 없어 없어도 됩니다.
 - `kb_version`: 검증에 쓴 법령 조각 버전(`laws-<SHA-256 앞 12자리>`, 생성 쪽 `generator.kb_version`과 같은 값). 법령 파일 없이 검증했으면 `null`. 보고서 `5_suspicion_basis.ai_generator.kb_version`에도 남깁니다.
@@ -253,4 +253,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v3.1 | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
 | v3.2 | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
 | v3.3 | 2026-12-12 | 이성진 | 070 은행 시야 빌드(`--view-bank 070`, 공통 명세 §7-1). CaseFacts에 `view_bank` 추가(전체 시야는 `null`). 은행 시야에서 ③ · ⑤가 다른 은행 구간에서 끊기면 `met: null`(D-F6), 순위는 070 안에서 1부터. 기존 경로 · 키 변화 없음 |
-| **v3.4** | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`(이미지에 `docs/mock` 포함, 없어도 앱은 뜸). `metrics` · `case-comparison`에도 `status` 조건. compose `api`에 결과 폴더 읽기 전용 연결. 기존 경로 · 키 변화 없음 |
+| v3.4 | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`(이미지에 `docs/mock` 포함, 없어도 앱은 뜸). `metrics` · `case-comparison`에도 `status` 조건. compose `api`에 결과 폴더 읽기 전용 연결. 기존 경로 · 키 변화 없음 |
+| **v3.5** | 2026-12-12 | 이성진 | #30 남은 일: CaseFacts 근거 거래 기준마다 최대 50건(넘치면 `unknowns`에 원래 건수) · 은행 시야 템플릿 계좌 건수 문장에 「이 은행에서 보이는 거래로」 · `stored` 은행 시야 저장본은 `view-070/` 폴더에서만 읽음 · 심사 의견을 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 보고서에 씀(양대천 #32 리뷰, 예전 행은 전체 시야). 경로 · 키 변화 없음 |
