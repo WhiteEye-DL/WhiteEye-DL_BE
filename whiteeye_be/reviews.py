@@ -16,6 +16,14 @@ class ReviewIn(BaseModel):
     tx_id: str
     opinion: Opinion
     reason: str
+    by: str | None = None   # 의견 작성자. 보고서 검토자가 될 수 없다(업무규정 제82조 제2항). 인증 없이 이름만(시연 범위)
+
+    @field_validator("by")
+    @classmethod
+    def by_not_blank(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("작성자 이름이 비어 있습니다(안 보내려면 칸을 빼 주세요)")
+        return v.strip() if v is not None else None
 
     @field_validator("reason")
     @classmethod
@@ -45,7 +53,7 @@ CREATE TABLE IF NOT EXISTS compliance_alerts (
 );
 """
 COLS = ["id", "tx_id", "day", "opinion", "reason", "related_tx_ids", "visible_until",
-        "alert_received_at", "created_at"]
+        "alert_received_at", "created_at", "by_name"]
 
 
 class ReviewStore:
@@ -60,6 +68,7 @@ class ReviewStore:
                 "rule_ids": "TEXT NOT NULL DEFAULT '[]'",
                 "in_queue": "INTEGER",
                 "is_sample": "INTEGER NOT NULL DEFAULT 0",
+                "by_name": "TEXT",   # 의견 작성자(by). 예전 행은 NULL
             }.items():
                 if column not in existing:
                     c.execute(f"ALTER TABLE reviews ADD COLUMN {column} {definition}")
@@ -71,6 +80,7 @@ class ReviewStore:
     def _out(row) -> dict:
         d = dict(zip(COLS, row))
         d["related_tx_ids"] = json.loads(d["related_tx_ids"])
+        d["by"] = d.pop("by_name")
         return d
 
     def add(self, r: ReviewIn, day: str, related_tx_ids: list[str], visible_until: str,
@@ -80,9 +90,9 @@ class ReviewStore:
         with self._conn() as c:
             cur = c.execute(
                 "INSERT INTO reviews (tx_id, day, opinion, reason, related_tx_ids, visible_until,"
-                " alert_received_at, created_at, rule_ids, in_queue) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " alert_received_at, created_at, rule_ids, in_queue, by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (r.tx_id, day, r.opinion, r.reason, json.dumps(related_tx_ids), visible_until,
-                 alert_received_at, now, json.dumps(rule_ids or []), in_queue))
+                 alert_received_at, now, json.dumps(rule_ids or []), in_queue, r.by))
             row = c.execute(f"SELECT {','.join(COLS)} FROM reviews WHERE id=?", (cur.lastrowid,)).fetchone()
         return self._out(row)
 

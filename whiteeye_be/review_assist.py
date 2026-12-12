@@ -5,18 +5,21 @@
 - stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`에서 읽는다(이재혁 생성 시험 결과).
 
 검증은 AI 저장소 `feat/review-validator`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
+법령 조각 파일(`laws.jsonl`, 저장소 밖)을 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)을 원문과 대조한다.
+주지 않으면 조각 ID를 모르는 문서로 보고 막는다 — 그래서 stored 방식은 서버 시작 때 이 파일을 요구한다.
 검증 실패(`severity=error`) 문장은 화면 · 보고서에 내보내지 않고, 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾼다.
 """
 from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from .vendor.review_validator import CaseFacts as VCaseFacts
-from .vendor.review_validator import annotate_opinion, validate_opinion
+from .vendor.review_validator import LawChunk, annotate_opinion, kb_version, load_laws, validate_opinion
 
 PROMPT_VERSION = "template-v1"
 CHECKS = ["거래 목적과 고객 정보(직업 · 계좌 개설일)를 확인하세요.",
@@ -55,17 +58,22 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
     if cid == 1:
         return (f"① 분산 송금: 24시간 안에 서로 다른 {v['n_receivers']}곳으로 보냈습니다.", ["crit:1.n_receivers"])
     if cid == 2:
-        return (f"② 입금 후 송금: 24시간 안에 받은 금액이 이번 송금액의 {v['recv_ratio'] * 100:.1f}%입니다.",
+        return (f"② 입금 후 송금: 24시간 안에 받은 금액이 USD 환산으로 이번 송금액의 {v['recv_ratio'] * 100:.1f}%입니다.",
                 ["crit:2.recv_ratio"])
     if cid == 3:
         return (f"③ 연쇄 이동: 시각이 앞서는 입금을 거꾸로 따라가면 {v['chain_depth']}단계로 이어져 보내는 계좌로 들어옵니다.",
                 ["crit:3.chain_depth"])
     if cid == 4:
+        if v["usd_to_median_ratio"] is None:
+            return ("이전 송금의 USD 중앙값은 0달러입니다.", ["crit:4.prior_median_usd"])
         # 검증기(AI main 2dfc77b)는 '급증'이 든 문장에 crit:4.multiple · 평균류 agg만 기준선 근거로 받는다.
-        # BE 값 이름(paid_to_median_ratio)은 아직 못 알아봐서, 이름이 맞춰질 때까지 '급증' 없이 쓴다.
+        # BE 값 이름(usd_to_median_ratio)은 아직 못 알아봐서, 이름이 맞춰질 때까지 '급증' 없이 쓴다.
         return (f"④ 큰 금액 송금: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
-                f"{v['paid_to_median_ratio']:.1f}배입니다.",
-                ["crit:4.n_prior_sends", "crit:4.paid_to_median_ratio"])
+                f"{v['usd_to_median_ratio']:.1f}배입니다.",
+                ["crit:4.n_prior_sends", "crit:4.usd_to_median_ratio"])
+    if cid == 5:
+        return (f"⑤ 여러 계좌에서 모임: 24시간 안에 서로 다른 {v['n_senders_to_receiver']}곳에서 받는 계좌로 보냈습니다.",
+                ["crit:5.n_senders_to_receiver"])
     return None
 
 
@@ -121,24 +129,41 @@ class StoredGenerator:
         return json.loads(p.read_text(encoding="utf-8"))
 
 
+@dataclass(frozen=True)
+class LawKB:
+    """법령 조각(laws.jsonl)과 그 버전(`laws-<SHA-256 앞 12자리>`, 생성 쪽 `generator.kb_version`과 같은 값)."""
+    chunks: dict[str, LawChunk]
+    version: str
+
+
+def load_law_kb(path: Path) -> LawKB:
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError(f"법령 조각 파일(laws.jsonl)이 없습니다: {path} — WHITEEYE_LAWS_PATH를 확인하세요")
+    return LawKB(load_laws(path), kb_version(path))
+
+
 def _validation(res) -> dict[str, Any]:
     return {"ok": res.ok, "issues": [{"code": i.code, "where": i.where, "message": i.message,
                                       "severity": i.severity} for i in res.issues]}
 
 
-def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None) -> dict:
-    """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of}.
+def assist(case_facts: dict, generator: Generator, retrieved: list[dict] | None = None,
+           laws: LawKB | None = None) -> dict:
+    """생성 → 검증 → 표시 상태. 반환: {status, ai_assist, validation, sentences, generated_at, as_of, kb_version}.
+    kb_version은 검증에 쓴 법령 조각 버전(laws 없이 검증했으면 None).
 
     status: ready(error 없음) · blocked(error 문장 있음 — 그 문장은 ai_assist에서 빼고 sentences에 이유를 남김) ·
     failed(생성 결과 없음 · 형식 오류)."""
     now = datetime.now().isoformat(timespec="seconds")
-    base = {"generated_at": now, "as_of": case_facts["as_of"], "mode": generator.mode}
+    base = {"generated_at": now, "as_of": case_facts["as_of"], "mode": generator.mode,
+            "kb_version": laws.version if laws else None}
     op = generator.generate(case_facts, retrieved or [])
     if op is None:
         return {**base, "status": "failed", "ai_assist": None, "validation": None, "sentences": [],
                 "reason": "생성 결과 없음"}
     facts = VCaseFacts.from_dict(case_facts)
-    res = validate_opinion(op, facts)
+    res = validate_opinion(op, facts, laws=laws.chunks if laws else None)
     sentences = annotate_opinion(op, res)
     if any(i.where in ("case_id", "ai_recommendation", "opinion") or i.code.startswith("SCHEMA")
            for i in res.issues if i.severity == "error"):
@@ -184,6 +209,16 @@ def make_generator(mode: str, store: Path) -> Generator:
     if mode == "stored":
         return StoredGenerator(store)
     raise ValueError(f"알 수 없는 생성 방식 {mode!r} (template · stored)")
+
+
+def law_kb_for(mode: str, laws_path: Path | None) -> LawKB | None:
+    """서버 시작 때 부른다. stored(RAG 결과)는 법령을 조각 ID로 인용하므로 laws 없이 돌리면 인용이 전부 숨겨진다 —
+    조용히 숨기지 않고 시작을 멈춘다. template은 인용이 없어 laws가 없어도 된다."""
+    if laws_path is None:
+        if mode == "stored":
+            raise RuntimeError("stored 생성 방식은 법령 조각 파일이 필요합니다 — WHITEEYE_LAWS_PATH에 laws.jsonl 경로를 설정하세요")
+        return None
+    return load_law_kb(laws_path)
 
 
 class AssistStore:

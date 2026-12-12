@@ -48,8 +48,8 @@
             "id": 2,
             "name": "입금 후 송금",
             "values": {
-              "recv_sum_24h": 600.0,
-              "amount_paid": 1000.0,
+              "recv_usd_24h": 600.0,
+              "amount_usd": 1000.0,
               "recv_ratio": 0.6
             },
             "evidence_tx_ids": [
@@ -73,8 +73,8 @@
             "name": "금액 급증",
             "values": {
               "n_prior_sends": 5,
-              "prior_median_paid": 80.0,
-              "paid_to_median_ratio": 12.5
+              "prior_median_usd": 80.0,
+              "usd_to_median_ratio": 12.5
             },
             "evidence_tx_ids": []
           }
@@ -85,7 +85,8 @@
         "reviewer_opinion": {
           "opinion": "priority_report",
           "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
-          "created_at": "2026-12-10T10:12:05"
+          "created_at": "2026-12-10T10:12:05",
+          "by": "담당자A"
         },
         "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
         "reviewer_narrative": ""
@@ -131,7 +132,7 @@
         ],
         "unknowns": [
           "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
-          "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+          "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
           "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
         ],
         "notes": ""
@@ -195,8 +196,8 @@
             "id": 2,
             "name": "입금 후 송금",
             "values": {
-              "recv_sum_24h": 600.0,
-              "amount_paid": 1000.0,
+              "recv_usd_24h": 600.0,
+              "amount_usd": 1000.0,
               "recv_ratio": 0.6
             },
             "evidence_tx_ids": [
@@ -220,8 +221,8 @@
             "name": "금액 급증",
             "values": {
               "n_prior_sends": 5,
-              "prior_median_paid": 80.0,
-              "paid_to_median_ratio": 12.5
+              "prior_median_usd": 80.0,
+              "usd_to_median_ratio": 12.5
             },
             "evidence_tx_ids": []
           }
@@ -232,7 +233,8 @@
         "reviewer_opinion": {
           "opinion": "priority_report",
           "reason": "받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
-          "created_at": "2026-12-10T10:12:05"
+          "created_at": "2026-12-10T10:12:05",
+          "by": "담당자A"
         },
         "narrative": "2022-09-07T13:05:00에 1:A 계좌에서 2:B 계좌로 1,000.00 US Dollar(약 1,000.00 USD)를 ACH 방식으로 보냈습니다. 해당 심사 기준: 분산 송금, 입금 후 송금, 연쇄 이동, 금액 급증. 모델 위험 점수 3.2000, 당일 순위 7위. 담당자 의견: 우선 보고 검토 — 받은 돈을 2시간 안에 세 곳으로 나눠 보냄",
         "reviewer_narrative": ""
@@ -278,7 +280,7 @@
         ],
         "unknowns": [
           "고객 정보 · 거래 목적 · 계좌 개설일은 데이터에 없음",
-          "⑤ 여러 계좌에서 모임은 기준 합의 전이라 계산하지 않음",
+          "같은 분에 일어난 거래는 앞뒤를 알 수 없어 심사 기준 · 집계에서 뺐음",
           "④ 금액 급증: 이전 송금 5건(2022-09-05T10:00:00 이후)만 비교함"
         ],
         "notes": "계좌 개설일 · 거래 목적은 고객 확인 필요"

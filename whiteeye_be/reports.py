@@ -137,10 +137,11 @@ def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) 
                 "model_score": facts["score"],
                 "rank_in_day": facts["rank_in_day"],
                 "model_run_id": facts["model_run_id"],
-                "reviewer_opinion": {k: review[k] for k in ("opinion", "reason", "created_at")},
+                "reviewer_opinion": {k: review.get(k) for k in ("opinion", "reason", "created_at", "by")},
                 "ai_recommendation": ai["ai_recommendation"] if ai else None,
                 # 생성 방식 · 시각: 템플릿 · 저장본 · 실제 RAG 문장을 구분한다
-                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at")} if ai else None,
+                "ai_generator": {"mode": assist.get("mode"), "generated_at": assist.get("generated_at"),
+                                 "kb_version": assist.get("kb_version")} if ai else None,
                 "narrative": (_assist_narrative(ai) + " " + _reviewer_line(review)) if ai else _narrative(facts, review),  # 생성 서술(읽기 전용)
                 "reviewer_narrative": "",                  # 담당자가 덧붙이는 서술
             },
@@ -207,10 +208,13 @@ class ReportStore:
                     c.execute("ROLLBACK")
                     return None
                 prev = json.loads(row[0])
-                authors = {json.loads(b)["author"] for (b,) in c.execute(
-                    "SELECT body FROM reports WHERE report_id=?", (report_id,))} | {e.author}
+                bodies = [json.loads(b) for (b,) in c.execute("SELECT body FROM reports WHERE report_id=?", (report_id,))]
+                authors = {b["author"] for b in bodies} | {e.author}
+                # 보고서의 근거가 된 담당자 의견을 쓴 사람도 작성자로 본다(FE #14와 같은 규칙)
+                authors |= {by for b in bodies if (by := b["sections"]["5_suspicion_basis"]["reviewer_opinion"].get("by"))}
                 if e.reviewer is not None and e.reviewer in authors:
-                    raise RoleClash("검토자는 이 보고서의 어느 버전도 쓰지 않은 사람이어야 합니다(업무규정 제82조 제2항)")
+                    raise RoleClash("검토자는 이 보고서의 어느 버전도, 근거가 된 담당자 의견도 쓰지 않은 사람이어야 합니다"
+                                    "(업무규정 제82조 제2항)")
                 if e.base_version != prev["version"]:
                     raise Conflict(f"최신 버전은 {prev['version']}입니다. 다시 읽고 고쳐 주세요")
                 body = json.loads(row[0])
