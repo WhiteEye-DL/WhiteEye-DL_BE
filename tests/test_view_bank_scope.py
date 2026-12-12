@@ -8,6 +8,7 @@ B. 지켜야 할 조건 — 은행 빌드면 070이 관여하지 않은 거래�
 C. 은행 시야 판정 — ③ · ⑤ 판단 불가(D-F6), 관측 범위 문장, 전체 순위 거부. 아직 안 된 것은 xfail(strict).
 """
 import json
+import sqlite3
 
 import pandas as pd
 import pytest
@@ -122,12 +123,12 @@ def test_A3_rule_text_from_full_view_passes_the_build(tmp_path):
     assert sv.rule_hits["rule_id"].tolist() == ["R-03"]                  # 그래도 경보는 남음
 
 
-def test_A4_old_full_view_assist_is_served_after_switch(full, bank, tmp_path):
-    """심사 의견 DB 는 tx_id 로만 찾는다. 전체 시야 때 만든 의견이 070 빌드로 바꾼 뒤에도 나온다."""
+def test_A4_old_full_view_assist_is_not_served_after_switch(full, bank, tmp_path):
+    """전체 시야 때 만든 의견은 같은 DB로 070 빌드를 띄워도 나오지 않는다(양대천 #32 리뷰)."""
     db = tmp_path / "reviews.sqlite"
-    AssistStore(db).add(TX, assist(facts_of(full), TemplateGenerator()))
-    text = json.dumps(AssistStore(db).latest(TX)["ai_assist"], ensure_ascii=False)
-    assert "연쇄 이동" in text and met(facts_of(bank))[3] is not True
+    AssistStore(db).add(TX, assist(facts_of(full), TemplateGenerator()), full.view_bank)
+    assert AssistStore(db).latest(TX, bank.view_bank) is None
+    assert "연쇄 이동" in json.dumps(AssistStore(db).latest(TX, full.view_bank)["ai_assist"], ensure_ascii=False)
 
 
 # ---------------------------------------------------------------- B. 지켜야 할 조건
@@ -367,3 +368,66 @@ def test_E3_sender_and_receiver_counts_state_the_scope_and_pass_validation(bank)
 def test_E4_full_view_count_sentences_unchanged(full):
     texts = [x["text"] for x in template_opinion(facts_of(full))["facts"]]
     assert any(t.startswith("받는 계좌는 직전 하루 동안") for t in texts)
+
+
+# ---------------------------------------------------------------- F. 두 시야가 같은 DB를 쓸 때 (양대천 #32 리뷰)
+def test_F1_each_view_reads_its_own_latest_opinion(full, bank, tmp_path):
+    """나중에 저장한 다른 시야 의견이 먼저 저장한 내 시야 의견을 가리지 않는다."""
+    store = AssistStore(tmp_path / "r.sqlite")
+    of_bank, of_full = (assist(facts_of(sv), TemplateGenerator()) for sv in (bank, full))
+    store.add(TX, of_bank, VIEW)
+    store.add(TX, of_full, None)
+    assert store.latest(TX, VIEW) == of_bank
+    assert store.latest(TX, None) == of_full
+    assert store.latest(TX, "012") is None
+
+
+def test_F2_rows_saved_before_the_view_column_count_as_full_view(tmp_path):
+    """시야 칸이 없던 DB를 열면 칸을 더하고, 예전 행은 전체 시야로 본다. 두 번 열어도 된다."""
+    db = tmp_path / "old.sqlite"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE review_assist (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                  " tx_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL)")
+        c.execute("INSERT INTO review_assist (tx_id, body, created_at) VALUES (?,?,?)", (TX, '{"old": true}', "t"))
+    AssistStore(db)
+    store = AssistStore(db)
+    assert store.latest(TX, None) == {"old": True}
+    assert store.latest(TX, VIEW) is None
+
+
+def test_F3_full_view_opinion_is_not_in_bank_screen_or_report(full, tmp_path):
+    """전체 시야 의견이 든 DB로 070을 띄워도 조회는 404, 새 보고서에는 ③ · ⑤ 문장이 없다."""
+    from fastapi.testclient import TestClient
+
+    from whiteeye_be.api import create_app
+    from whiteeye_be.bus import MemoryBus
+
+    from .pipeline import Pump
+
+    out, db = tmp_path / "bank", tmp_path / "r.sqlite"
+    serve_070(out)
+    leaked = assist(facts_of(full), TemplateGenerator())
+    AssistStore(db).add(TX, leaked, None)
+    app = create_app(Settings(k=20, data_dir=out, db_path=db), bus=MemoryBus(),
+                     start_ticker=False, start_consumers=False)
+    with TestClient(app) as c:
+        st = c.app.state
+        flush = lambda: Pump(st.engine, st.serving, st.bus, run_id="whiteeye", apply=st.handle).flush()  # noqa: E731
+        c.post("/api/replay/load", json={"day": DAY})
+        flush()
+        c.post("/api/replay/play")
+        st.engine.step(86_400)
+        assert flush() == ["closed"]
+        path = f"/api/transactions/{TX}/review-assist"
+        assert c.get(path).status_code == 404
+        assert c.post("/api/reviews", json={"tx_id": TX, "opinion": "investigate", "reason": "확인"}).status_code == 201
+        report = c.post("/api/reports", json={"tx_id": TX})
+        assert report.status_code == 201
+        basis = report.json()["sections"]["5_suspicion_basis"]
+        assert basis["ai_generator"] is None                            # 다른 시야 의견을 쓰지 않음
+        leaked_texts = [s["text"] for s in leaked["ai_assist"]["criteria"]]
+        assert leaked_texts and not [s for s in leaked_texts if s in basis["narrative"]]
+        # 070 시야로 새로 만들면 그 의견이 나온다
+        assert c.post(path).status_code == 200
+        assert c.get(path).status_code == 200
+        assert st.assists.latest(TX, VIEW) is not None and st.assists.latest(TX, None) == leaked

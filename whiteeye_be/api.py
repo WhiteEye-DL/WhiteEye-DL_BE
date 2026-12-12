@@ -332,12 +332,12 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         out = assist(facts, app.state.generator, laws=app.state.laws)
         if out["status"] == "failed" and out.get("reason") == "생성 결과 없음":
             raise HTTPException(503, f"심사 의견을 만들 수 없습니다(생성 방식: {app.state.generator.mode})")
-        app.state.assists.add(tx_id, out)
+        app.state.assists.add(tx_id, out, facts["view_bank"])
         return public_assist(out)
 
     @app.get("/api/transactions/{tx_id}/review-assist")
     def get_review_assist(tx_id: str):
-        out = app.state.assists.latest(tx_id)
+        out = app.state.assists.latest(tx_id, app.state.serving.view_bank)
         if out is None:
             raise HTTPException(404, "이 거래의 심사 의견이 없습니다")
         return public_assist(out)
@@ -349,7 +349,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         history = app.state.store.history(body.tx_id)
         if not history:
             raise HTTPException(409, "담당자 의견을 먼저 저장해 주세요")
-        latest_assist = app.state.assists.latest(body.tx_id)
+        latest_assist = app.state.assists.latest(body.tx_id, facts["view_bank"])
         draft = draft_from(facts, history[-1], datetime.now().isoformat(timespec="seconds"),
                            assist=public_assist(latest_assist) if latest_assist is not None else None)
         try:

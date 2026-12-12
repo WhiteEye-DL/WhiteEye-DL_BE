@@ -148,7 +148,7 @@ def test_review_assist_api_exposes_only_codes_for_hidden_sentences(client, tmp_p
     posted = client.post(path)
     assert posted.status_code == 200
     body = posted.json()
-    stored = client.app.state.assists.latest(tx)
+    stored = client.app.state.assists.latest(tx, None)
     where = f"facts[{index}]"
     internal = next(sentence for sentence in stored["sentences"] if sentence["where"] == where)
     assert internal["text"] == bad_text and internal["codes"]
