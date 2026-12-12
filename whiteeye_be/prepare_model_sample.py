@@ -43,7 +43,12 @@ def prepare_model_sample(source: Path, out: Path) -> None:
     # 원본 은행 번호와 계좌 번호로 공통 명세의 복합 키를 구성한다.
     raw["sender"] = raw["from_bank_id"].astype(str) + ":" + raw["from_account"].astype(str)
     raw["receiver"] = raw["to_bank_id"].astype(str) + ":" + raw["to_account"].astype(str)
-    raw = raw.rename(columns={"amount_usd_est": "amount_usd"})[C.SERVE_TXN_COLUMNS].copy()
+    # 새 은행 시야 입력은 원본 은행 문자열 열을 함께 준다(DATA_SPEC §9-6). 정수 ID에서 만들지 않는다.
+    banks = [c for c in C.BANK_COLUMNS if c in raw]
+    for c in banks:
+        if not raw[c].map(lambda v: isinstance(v, str)).all():
+            raise ValueError(f"{c}는 원본 문자열이어야 합니다.")
+    raw = raw.rename(columns={"amount_usd_est": "amount_usd"})[C.SERVE_TXN_COLUMNS + banks].copy()
 
     scores = pd.read_parquet(source / "scores.parquet")
     scores = scores.rename(columns={"score_raw": "score"})[C.SCORE_IN_COLUMNS].copy()
@@ -85,6 +90,9 @@ def prepare_model_sample(source: Path, out: Path) -> None:
     }
     if "seed" in card:
         model_card["seed"] = card["seed"]
+    for key in ("scenario", "status", "view_bank"):  # 공통 명세 §7 — C-ref · reference 표시 등
+        if card.get(key) is not None:
+            model_card[key] = card[key]
     if card.get("note"):
         model_card["note"] = card["note"]  # 예: "무튜닝 기준 모델 — 최종 모델 아님"
 

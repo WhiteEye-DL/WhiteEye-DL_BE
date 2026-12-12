@@ -1,6 +1,7 @@
 """CaseFacts — 공통 연동 명세 §2 (BE → RAG).
 
 스키마 `tests/spec_schemas/`는 WhiteEye-DL.github.io `docs/common-spec` bbe03ca에서 복사했다.
+`case_facts.schema.json`만 `view_bank` 칸이 든 `fix/case-facts-view-bank` 67265b3(github.io #8, 리뷰 중)으로 갱신했다.
 """
 import json
 from pathlib import Path
