@@ -353,14 +353,14 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         draft = draft_from(facts, history[-1], datetime.now().isoformat(timespec="seconds"),
                            assist=public_assist(latest_assist) if latest_assist is not None else None)
         try:
-            return app.state.reports.create(draft)
+            return app.state.reports.create(draft, facts["view_bank"])
         except Conflict as err:
             raise HTTPException(409, str(err))
 
     @app.put("/api/reports/{report_id}")
     def edit_report(report_id: str, body: ReportEdit):
         try:
-            out = app.state.reports.edit(report_id, body)
+            out = app.state.reports.edit(report_id, body, app.state.serving.view_bank)
         except Conflict as err:
             raise HTTPException(409, str(err))
         except RoleClash as err:
@@ -371,14 +371,14 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
 
     @app.get("/api/reports/{report_id}/versions")
     def report_versions(report_id: str):
-        out = app.state.reports.versions(report_id)
+        out = app.state.reports.versions(report_id, app.state.serving.view_bank)
         if not out:
             raise HTTPException(404, "보고서를 찾을 수 없습니다")
         return out
 
     @app.get("/api/transactions/{tx_id}/report")
     def report_of(tx_id: str):
-        out = app.state.reports.latest_for_tx(tx_id)
+        out = app.state.reports.latest_for_tx(tx_id, app.state.serving.view_bank)
         if out is None:
             raise HTTPException(404, "이 거래의 보고서가 없습니다")
         return out

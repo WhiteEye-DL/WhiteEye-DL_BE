@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
-API_VERSION = "3.5"
+API_VERSION = "3.6"
 MOCK = Path(__file__).resolve().parents[1] / "docs" / "mock"
 OPENAPI_FILE = Path(__file__).resolve().parents[1] / "docs" / "openapi.json"
 
@@ -49,10 +49,10 @@ ROUTES: dict[tuple[str, str], tuple[str, str, str, str | None]] = {
     ("GET", "/api/transactions/{tx_id}/case-facts"): ("거래 근거", "심사 사실 요약 CaseFacts", "공통 연동 명세 §2. 070 빌드면 `view_bank`가 붙음", "case_facts.json"),
     ("POST", "/api/transactions/{tx_id}/review-assist"): ("심사 의견 · 보고서", "AI 심사 의견 생성 · 검증", "template · stored. 숨긴 문장은 위치 · 오류 코드만. 생성 불가 503", "review_assist.json"),
     ("GET", "/api/transactions/{tx_id}/review-assist"): ("심사 의견 · 보고서", "가장 최근 AI 심사 의견", "없으면 404", "review_assist.json"),
-    ("POST", "/api/reports"): ("심사 의견 · 보고서", "모의 보고서 1판 만들기", "담당자 의견 없음 · 이미 있음 409", "report.json"),
-    ("PUT", "/api/reports/{report_id}"): ("심사 의견 · 보고서", "보고서 수정(새 버전)", "`base_version` 필수(최신 아니면 409). 검토자는 작성자 · 의견 작성자가 아니어야 함(422)", "report.json"),
-    ("GET", "/api/reports/{report_id}/versions"): ("심사 의견 · 보고서", "보고서 모든 버전", "오래된 순", "report_versions.json"),
-    ("GET", "/api/transactions/{tx_id}/report"): ("심사 의견 · 보고서", "거래의 최신 보고서", "없으면 404", "report.json"),
+    ("POST", "/api/reports"): ("심사 의견 · 보고서", "모의 보고서 1판 만들기", "담당자 의견 없음 · 지금 시야에 이미 있음 409", "report.json"),
+    ("PUT", "/api/reports/{report_id}"): ("심사 의견 · 보고서", "보고서 수정(새 버전)", "`base_version` 필수(최신 아니면 409). 검토자는 작성자 · 의견 작성자가 아니어야 함(422). 다른 시야 보고서는 404", "report.json"),
+    ("GET", "/api/reports/{report_id}/versions"): ("심사 의견 · 보고서", "보고서 모든 버전", "오래된 순. 지금 시야의 보고서만(다른 시야 404)", "report_versions.json"),
+    ("GET", "/api/transactions/{tx_id}/report"): ("심사 의견 · 보고서", "거래의 최신 보고서", "지금 시야의 보고서만. 없으면 404", "report.json"),
     ("POST", "/api/reviews"): ("담당자 의견", "담당자 의견 저장", "다시 저장하면 새 행이 쌓임(덮어쓰지 않음)", None),
     ("GET", "/api/reviews"): ("담당자 의견", "그날 담당자 의견", "", "reviews.json"),
     ("GET", "/api/reviews/{tx_id}/history"): ("담당자 의견", "거래의 의견 이력", "오래된 순", "review_history.json"),

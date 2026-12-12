@@ -1,4 +1,4 @@
-# API 계약 v3.5 (2026-12-12)
+# API 계약 v3.6 (2026-12-12)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -89,10 +89,10 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/reviews/{tx_id}/history` | — | 그 거래의 의견 이력, 오래된 순 ([history](mock/review_history.json)) | — |
 | `POST /api/transactions/{tx_id}/review-assist` | — | 심사 의견 생성 · 검증 결과 ([review_assist](mock/review_assist.json)) | 안 보이는 거래 404, 생성 불가(저장된 의견 없음) 503 |
 | `GET /api/transactions/{tx_id}/review-assist` | — | 지금 시야(`view_bank`)로 만든 가장 최근 결과 | 없으면 404(다른 시야로 만든 의견만 있어도 404) |
-| `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 이미 보고서 있음 409, 안 보이는 거래 404 |
-| `PUT /api/reports/{report_id}` | `{"author","base_version","reviewer"?,"reviewer_narrative"?,"notes"?,"edit_reason"?,"status"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 · `base_version` 없음 · 서술 · 메모를 고치는데 `edit_reason` 없음 · 고칠 수 없는 칸(`narrative` 등)을 보냄 422, `base_version`이 최신 아님 409, 없는 보고서 404 |
-| `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
-| `GET /api/transactions/{tx_id}/report` | — | 그 거래 보고서의 최신 버전 | 없으면 404 |
+| `POST /api/reports` | `{"tx_id"}` | 모의 보고서 1판 ([report](mock/report.json)), 201 | 담당자 의견 없음 · 지금 시야에 이미 보고서 있음 409, 안 보이는 거래 404 |
+| `PUT /api/reports/{report_id}` | `{"author","base_version","reviewer"?,"reviewer_narrative"?,"notes"?,"edit_reason"?,"status"?}` | 새 버전 | 검토자가 어느 버전 작성자와 같음 · 검토자 없는 `reviewed` · 작성자 공백 · `base_version` 없음 · 서술 · 메모를 고치는데 `edit_reason` 없음 · 고칠 수 없는 칸(`narrative` 등)을 보냄 422, `base_version`이 최신 아님 409, 없는 보고서 · 다른 시야 보고서 404 |
+| `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 · 다른 시야 보고서 404 |
+| `GET /api/transactions/{tx_id}/report` | — | 지금 시야(`view_bank`)로 만든 그 거래 보고서의 최신 버전 | 없으면 404(다른 시야 보고서만 있어도 404) |
 | `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
 | `GET /api/research/runs?bank_id&scenario&model_id&status` | — | 연구 결과 묶음(manifest) 목록 ([research_runs](mock/research_runs.json)) | 조건이 틀리면 빈 목록 |
 | `GET /api/research/metrics?bank_id&scenario&model_id&day&k&run_id&status` | — | 지표 행 목록 ([research_metrics](mock/research_metrics.json)) | 조건이 틀리면 빈 목록, `k`가 정수 아님 422 |
@@ -179,7 +179,8 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - 작성자 · 검토자는 인증 없이 이름만 받습니다(시연 범위).
 - `author`는 그 버전을 쓴 사람, `reviewer`는 검토한 사람입니다. 검토자는 이 보고서의 **어느 버전도 쓰지 않은 사람**이고, **근거가 된 담당자 의견(`reviewer_opinion.by`)을 쓴 사람도 아니어야** 합니다(업무규정 제82조 제2항, 아니면 422). 의견 작성자 `by`는 `POST /api/reviews`에서 선택으로 받고(안 보내면 `null`, 그때는 보고서 작성자만 봅니다), 인증 없이 이름만 받습니다(시연 범위). `status`: `draft`(1판) · `revised`(수정) · `reviewed`(검토 완료, 검토자 필수).
 - `base_version`(읽은 버전)은 필수입니다. 그사이 다른 버전이 생겼으면 409로 막습니다.
-- 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
+- 시야(`view_bank`)마다 거래 하나에 보고서 하나. `report_id`는 전체 시야 `R-<case_id>`(그대로), 은행 시야 `R-view-070-<case_id>`입니다. 같은 시야에서 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
+- 같은 DB를 써도 **지금 시야의 보고서만** 조회 · 수정합니다. 다른 시야의 `report_id`는 404입니다. 시야 칸이 없던 때 저장한 보고서는 전체 시야로 봅니다.
 
 ### Research — 연구 결과 (읽기 전용, 연구 화면 S1 · S2 전용)
 
@@ -254,4 +255,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v3.2 | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
 | v3.3 | 2026-12-12 | 이성진 | 070 은행 시야 빌드(`--view-bank 070`, 공통 명세 §7-1). CaseFacts에 `view_bank` 추가(전체 시야는 `null`). 은행 시야에서 ③ · ⑤가 다른 은행 구간에서 끊기면 `met: null`(D-F6), 순위는 070 안에서 1부터. 기존 경로 · 키 변화 없음 |
 | v3.4 | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`(이미지에 `docs/mock` 포함, 없어도 앱은 뜸). `metrics` · `case-comparison`에도 `status` 조건. compose `api`에 결과 폴더 읽기 전용 연결. 기존 경로 · 키 변화 없음 |
-| **v3.5** | 2026-12-12 | 이성진 | #30 남은 일: CaseFacts 근거 거래 기준마다 최대 50건(넘치면 `unknowns`에 원래 건수) · 은행 시야 템플릿 계좌 건수 문장에 「이 은행에서 보이는 거래로」 · `stored` 은행 시야 저장본은 `view-070/` 폴더에서만 읽음 · 심사 의견을 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 보고서에 씀(양대천 #32 리뷰, 예전 행은 전체 시야). 경로 · 키 변화 없음 |
+| v3.5 | 2026-12-12 | 이성진 | #30 남은 일: CaseFacts 근거 거래 기준마다 최대 50건(넘치면 `unknowns`에 원래 건수) · 은행 시야 템플릿 계좌 건수 문장에 「이 은행에서 보이는 거래로」 · `stored` 은행 시야 저장본은 `view-070/` 폴더에서만 읽음 · 심사 의견을 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 보고서에 씀(양대천 #32 리뷰, 예전 행은 전체 시야). 경로 · 키 변화 없음 |
+| **v3.6** | 2026-12-12 | 이성진 | 모의 보고서를 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 생성 · 수정 · 버전 조회(#32 남은 일, 예전 행은 전체 시야). **은행 시야 `report_id`는 `R-view-070-<case_id>`**, 전체 시야 ID는 그대로. 경로 · 키 변화 없음 |

@@ -5,6 +5,8 @@
   사람이 고칠 수 있는 칸은 의심 근거 서술(`narrative`)과 분석 참고 메모(`notes`)뿐이다.
 - 작성자 ≠ 검토자(업무규정 제82조 제2항). 검토자는 이 보고서의 어느 버전도 쓰지 않은 사람이어야 한다
   (바로 앞 버전만 보면 v2를 쓴 사람이 v3에서 검토자가 될 수 있다). 1판 작성자는 템플릿 생성기다.
+- 같은 거래라도 시야(`view_bank`)가 다르면 사실 · 근거가 달라서, 시야마다 보고서를 따로 두고 같은 시야끼리만 읽고 고친다
+  (전체 시야는 NULL). 시야 칸이 없던 때 저장한 행은 전체 시야로 본다.
 - 실제 FIU 보고 양식이 아니다. 문구를 항상 넣는다.
 """
 from __future__ import annotations
@@ -107,13 +109,18 @@ def _assist_narrative(ai: dict) -> str:
     return " ".join(parts)
 
 
+def report_id_for(case_id: str, view_bank: str | None) -> str:
+    """전체 시야는 `R-<case_id>`, 은행 시야는 `R-view-070-<case_id>`. case_id는 `C-`로 시작해 서로 겹치지 않는다."""
+    return f"R-{case_id}" if view_bank is None else f"R-view-{view_bank}-{case_id}"
+
+
 def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) -> dict:
     """CaseFacts와 담당자 최신 의견으로 1판을 만든다. 검증을 거친 심사 의견(assist)이 있으면 그 문장 · 인용 ·
     검증 결과를 쓰고, 없으면 템플릿 문장만 쓴다. AI 권고는 담당자 의견과 다른 칸에 둔다."""
     t = facts["target"]
     ai = (assist or {}).get("ai_assist")
     return {
-        "report_id": f"R-{facts['case_id']}",
+        "report_id": report_id_for(facts["case_id"], facts["view_bank"]),
         "case_id": facts["case_id"],
         "tx_id": t["tx_id"],
         "version": 1,
@@ -166,49 +173,57 @@ class ReportStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA)
+            if "view_bank" not in {row[1] for row in c.execute("PRAGMA table_info(reports)")}:
+                c.execute("ALTER TABLE reports ADD COLUMN view_bank TEXT")
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path, isolation_level=None)
 
-    def latest_for_tx(self, tx_id: str) -> dict | None:
+    def latest_for_tx(self, tx_id: str, view_bank: str | None) -> dict | None:
         with self._conn() as c:
-            row = c.execute("SELECT body FROM reports WHERE tx_id=? ORDER BY version DESC LIMIT 1",
-                            (tx_id,)).fetchone()
+            row = c.execute("SELECT body FROM reports WHERE tx_id=? AND view_bank IS ?"
+                            " ORDER BY version DESC LIMIT 1", (tx_id, view_bank)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def create(self, body: dict) -> dict:
+    def create(self, body: dict, view_bank: str | None) -> dict:
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                old = c.execute("SELECT report_id FROM reports WHERE tx_id=? LIMIT 1", (body["tx_id"],)).fetchone()
+                old = c.execute("SELECT report_id FROM reports WHERE tx_id=? AND view_bank IS ? LIMIT 1",
+                                (body["tx_id"], view_bank)).fetchone()
                 if old:
                     raise Conflict(f"이 거래의 보고서가 이미 있습니다: {old[0]} — 수정은 PUT으로")
-                c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at) VALUES (?,?,?,?,?)",
-                          (body["report_id"], body["version"], body["tx_id"],
-                           json.dumps(body, ensure_ascii=False), body["created_at"]))
+                self._insert(c, body, view_bank)
                 c.execute("COMMIT")
             except BaseException:
                 c.execute("ROLLBACK")
                 raise
         return body
 
-    def versions(self, report_id: str) -> list[dict]:
+    @staticmethod
+    def _insert(c: sqlite3.Connection, body: dict, view_bank: str | None) -> None:
+        c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at, view_bank) VALUES (?,?,?,?,?,?)",
+                  (body["report_id"], body["version"], body["tx_id"],
+                   json.dumps(body, ensure_ascii=False), body["created_at"], view_bank))
+
+    def versions(self, report_id: str, view_bank: str | None) -> list[dict]:
         with self._conn() as c:
             return [json.loads(r[0]) for r in c.execute(
-                "SELECT body FROM reports WHERE report_id=? ORDER BY version", (report_id,))]
+                "SELECT body FROM reports WHERE report_id=? AND view_bank IS ? ORDER BY version", (report_id, view_bank))]
 
-    def edit(self, report_id: str, e: ReportEdit) -> dict | None:
-        """새 버전을 더한다. 보고서가 없으면 None. 기준 버전이 최신이 아니면 Conflict."""
+    def edit(self, report_id: str, e: ReportEdit, view_bank: str | None) -> dict | None:
+        """새 버전을 더한다. 이 시야에 보고서가 없으면 None. 기준 버전이 최신이 아니면 Conflict."""
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                row = c.execute("SELECT body FROM reports WHERE report_id=? ORDER BY version DESC LIMIT 1",
-                                (report_id,)).fetchone()
+                row = c.execute("SELECT body FROM reports WHERE report_id=? AND view_bank IS ?"
+                                " ORDER BY version DESC LIMIT 1", (report_id, view_bank)).fetchone()
                 if row is None:
                     c.execute("ROLLBACK")
                     return None
                 prev = json.loads(row[0])
-                bodies = [json.loads(b) for (b,) in c.execute("SELECT body FROM reports WHERE report_id=?", (report_id,))]
+                bodies = [json.loads(b) for (b,) in c.execute(
+                    "SELECT body FROM reports WHERE report_id=? AND view_bank IS ?", (report_id, view_bank))]
                 authors = {b["author"] for b in bodies} | {e.author}
                 # 보고서의 근거가 된 담당자 의견을 쓴 사람도 작성자로 본다(FE #14와 같은 규칙)
                 authors |= {by for b in bodies if (by := b["sections"]["5_suspicion_basis"]["reviewer_opinion"].get("by"))}
@@ -226,9 +241,7 @@ class ReportStore:
                     body["validation_state"] = "needs_revalidation"
                 if e.notes is not None:
                     body["sections"]["6_analysis_notes"]["notes"] = e.notes
-                c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at) VALUES (?,?,?,?,?)",
-                          (report_id, body["version"], body["tx_id"],
-                           json.dumps(body, ensure_ascii=False), body["created_at"]))
+                self._insert(c, body, view_bank)
                 c.execute("COMMIT")
             except BaseException:
                 if c.in_transaction:

@@ -9,6 +9,7 @@ C. 은행 시야 판정 — ③ · ⑤ 판단 불가(D-F6), 관측 범위 문장
 """
 import json
 import sqlite3
+from contextlib import contextmanager
 
 import pandas as pd
 import pytest
@@ -19,6 +20,7 @@ from whiteeye_be.config import Settings
 from whiteeye_be.contracts import load_serving
 from whiteeye_be.prepare_model_sample import prepare_model_sample
 from whiteeye_be.related import RelatedIndex
+from whiteeye_be.reports import draft_from
 from whiteeye_be.review_assist import AssistStore, StoredGenerator, TemplateGenerator, assist, template_opinion
 
 VIEW, DAY, TX = "070", "2022-09-07", "100"
@@ -431,3 +433,106 @@ def test_F3_full_view_opinion_is_not_in_bank_screen_or_report(full, tmp_path):
         assert c.post(path).status_code == 200
         assert c.get(path).status_code == 200
         assert st.assists.latest(TX, VIEW) is not None and st.assists.latest(TX, None) == leaked
+
+
+# ---------------------------------------------------------------- G. 모의 보고서도 시야별로 (#32 남은 일)
+@contextmanager
+def _served(data_dir, db):
+    """서빙 폴더를 띄워 하루를 마감하고 TX에 담당자 의견까지 저장한 API."""
+    from fastapi.testclient import TestClient
+
+    from whiteeye_be.api import create_app
+    from whiteeye_be.bus import MemoryBus
+
+    from .pipeline import Pump
+
+    app = create_app(Settings(k=20, data_dir=data_dir, db_path=db), bus=MemoryBus(),
+                     start_ticker=False, start_consumers=False)
+    with TestClient(app) as c:
+        st = c.app.state
+        flush = lambda: Pump(st.engine, st.serving, st.bus, run_id="whiteeye", apply=st.handle).flush()  # noqa: E731
+        c.post("/api/replay/load", json={"day": DAY})
+        flush()
+        c.post("/api/replay/play")
+        st.engine.step(86_400)
+        assert flush() == ["closed"]
+        res = c.post("/api/reviews", json={"tx_id": TX, "opinion": "investigate", "reason": "확인 필요"})
+        assert res.status_code == 201
+        yield c
+
+
+def _edit(c, rid, base, text):
+    return c.put(f"/api/reports/{rid}", json={"author": "담당자A", "reviewer_narrative": text,
+                                              "edit_reason": "보충", "base_version": base})
+
+
+def _new_report(c):
+    res = c.post("/api/reports", json={"tx_id": TX})
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def _basis(report):
+    return report["sections"]["5_suspicion_basis"]
+
+
+def test_G1_bank_view_does_not_find_full_view_report(full, bank, tmp_path):
+    """전체 시야 보고서가 든 DB로 070을 띄우면 거래 조회 · 버전 조회 · 수정 모두 404이고, 원래 보고서는 그대로다."""
+    db = tmp_path / "r.sqlite"
+    with _served(tmp_path / "full", db) as c:
+        of_full = _new_report(c)
+    rid = of_full["report_id"]
+    with _served(tmp_path / "bank", db) as c:
+        assert c.get(f"/api/transactions/{TX}/report").status_code == 404
+        assert c.get(f"/api/reports/{rid}/versions").status_code == 404
+        assert _edit(c, rid, 1, "070에서 고침").status_code == 404
+    with _served(tmp_path / "full", db) as c:
+        assert c.get(f"/api/reports/{rid}/versions").json() == [of_full]
+
+
+def test_G2_both_views_keep_their_own_report_in_one_db(full, bank, tmp_path):
+    """같은 거래라도 시야마다 보고서를 만들고 고칠 수 있고, 버전이 서로 섞이지 않는다."""
+    db = tmp_path / "r.sqlite"
+    with _served(tmp_path / "full", db) as c:
+        full_v1 = _new_report(c)
+    with _served(tmp_path / "bank", db) as c:
+        bank_v1 = _new_report(c)
+        assert {3, 5}.isdisjoint(x["id"] for x in _basis(bank_v1)["criteria"])
+        again = c.post("/api/reports", json={"tx_id": TX})
+        assert again.status_code == 409 and bank_v1["report_id"] in again.json()["detail"]
+        bank_v2 = _edit(c, bank_v1["report_id"], 1, "070에서 고침").json()
+        assert bank_v2["version"] == 2
+    with _served(tmp_path / "full", db) as c:
+        assert c.get(f"/api/transactions/{TX}/report").json() == full_v1
+        assert c.get(f"/api/reports/{bank_v1['report_id']}/versions").status_code == 404
+        full_v2 = _edit(c, full_v1["report_id"], 1, "전체에서 고침").json()
+        assert c.get(f"/api/reports/{full_v1['report_id']}/versions").json() == [full_v1, full_v2]
+    with _served(tmp_path / "bank", db) as c:
+        assert c.get(f"/api/transactions/{TX}/report").json() == bank_v2
+        assert c.get(f"/api/reports/{bank_v1['report_id']}/versions").json() == [bank_v1, bank_v2]
+
+
+def test_G3_report_ids_differ_by_view_and_full_view_id_is_unchanged(full, bank):
+    review = {"opinion": "investigate", "reason": "확인", "created_at": "t", "by": None}
+    ids = [draft_from(facts_of(sv), review, "t")["report_id"] for sv in (full, bank)]
+    assert ids == ["R-C-20220907-100", "R-view-070-C-20220907-100"]
+
+
+def test_G4_reports_saved_before_the_view_column_count_as_full_view(full, bank, tmp_path):
+    """시야 칸이 없던 DB를 열어도 예전 보고서는 전체 시야에서 그대로 읽고 고치며, 070에서는 안 보인다."""
+    db = tmp_path / "old.sqlite"
+    review = {"opinion": "investigate", "reason": "확인", "created_at": "t", "by": None}
+    old = draft_from(facts_of(full), review, "2026-12-10T10:00:00")
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE reports (report_id TEXT NOT NULL, version INTEGER NOT NULL, tx_id TEXT NOT NULL,"
+                  " body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (report_id, version))")
+        c.execute("INSERT INTO reports VALUES (?,?,?,?,?)",
+                  (old["report_id"], 1, TX, json.dumps(old, ensure_ascii=False), old["created_at"]))
+    with _served(tmp_path / "bank", db) as c:
+        assert c.get(f"/api/transactions/{TX}/report").status_code == 404
+        _new_report(c)
+    with _served(tmp_path / "full", db) as c:      # 두 번째로 열어도 칸을 또 더하지 않는다
+        assert c.get(f"/api/transactions/{TX}/report").json() == old
+        assert c.post("/api/reports", json={"tx_id": TX}).status_code == 409
+        v2 = _edit(c, old["report_id"], 1, "이어서 고침").json()
+        assert c.get(f"/api/reports/{old['report_id']}/versions").json() == [old, v2]
