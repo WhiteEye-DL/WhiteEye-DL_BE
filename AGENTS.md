@@ -84,10 +84,11 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 6 | 모의 보고서 저장 · 수정 · 버전 API | #23 | 합쳐짐 |
 | 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 합쳐짐(12/11). FE #14와 같은 규칙 |
 | 방향 수정 1 | **070 은행 시야 고정 스냅샷 빌드** (`build --view-bank 070`, CaseFacts `view_bank`, ③ · ⑤ 판단 불가, API v3.3) | #30 | 합쳐짐(12/12). 12/11 방향 수정안 6절 · 12/12 양대천 승인. 9/7 샘플 확인은 [운영 기록](docs/운영기록.md) |
-| 방향 수정 2 | 연구 결과 읽기 전용 API (`/api/research/runs` · `metrics` · `case-comparison`, `WHITEEYE_RESEARCH_DIR`) + Swagger 설명 · `docs/openapi.json` (API v3.4) | #31 | 리뷰 대기. AI `exp/bank070-weekend` fixture 4세트 · 예비 결과 A · B1 통과. #30 병합 뒤 main과 맞춤 |
-| 방향 수정 3 | #30 남은 일 — CaseFacts 근거 상한 50 · 은행 시야 건수 문장 · `stored` 은행 시야 폴더 `view-070/` (API v3.5) | #32 | 리뷰 대기(#31 위에 쌓음). 템플릿 시야 문장에 `070` · `③`은 검증기가 막아 xfail 유지 — AI 검증기 과제 |
-| 방향 수정 4 | 모의 보고서를 은행 시야별로 저장 · 조회 (`reports.view_bank`, 은행 시야 ID `R-view-070-<case_id>`, API v3.6) | #33 | 리뷰 대기(#32 위에 쌓음) |
-| 방향 수정 5 | 담당자 의견 · 마감 기록(준법감시 지표)을 은행 시야별로 저장 · 조회 (API v3.7) | #34 | 리뷰 대기(#33 위에 쌓음) |
+| 방향 수정 2 | 연구 결과 읽기 전용 API (`/api/research/runs` · `metrics` · `case-comparison`, `WHITEEYE_RESEARCH_DIR`) + Swagger 설명 · `docs/openapi.json` (API v3.4) | #31 | 합쳐짐(12/12). AI `exp/bank070-weekend` fixture 4세트 · 예비 결과 A · B1 통과. #30 병합 뒤 main과 맞춤 |
+| 방향 수정 3 | #30 남은 일 — CaseFacts 근거 상한 50 · 은행 시야 건수 문장 · `stored` 은행 시야 폴더 `view-070/` (API v3.5) | #32 | 합쳐짐(12/12). 템플릿 시야 문장에 `070` · `③`은 검증기가 막아 xfail 유지 — AI 검증기 과제 |
+| 방향 수정 4 | 모의 보고서를 은행 시야별로 저장 · 조회 (`reports.view_bank`, 은행 시야 ID `R-view-070-<case_id>`, API v3.6) | #33 | 합쳐짐(12/12) |
+| 방향 수정 5 | 담당자 의견 · 마감 기록(준법감시 지표)을 은행 시야별로 저장 · 조회 (API v3.7) | #34 | 합쳐짐(12/12) |
+| 시연 | 실제 데이터에서 audit 재시작 수정 · 발표 시연용 Compose([`docs/시연.md`](docs/시연.md)) | #35 · #36 | 합쳐짐(12/12). 화면 이미지는 FE #33. 070 시야 점수 · 규칙 결과, 딥러닝 점수, `stored` 의견은 파일을 받은 뒤 확인 |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):
