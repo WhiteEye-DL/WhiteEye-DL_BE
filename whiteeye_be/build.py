@@ -1,11 +1,19 @@
 """입력(원본 · 점수 · 규칙) → 서빙 파일 5개.
 
 python -m whiteeye_be.build --inputs data/fake_inputs --out data/serve
+python -m whiteeye_be.build --inputs data/inputs_070 --out data/serve_070 --view-bank 070   # 은행 시야 빌드
+
+은행 시야 빌드(공통 명세 INTERFACE §7-1, 070 고정 은행): 원본 은행 문자열(`from_bank` · `to_bank`)로 그 은행이
+관여한 거래만 **가장 먼저** 남긴다. 그래서 관련 거래 · 심사 기준 · CaseFacts · 마감 · 묶음이 모두 그 은행의 시야가 된다.
+- USD 환율은 거르기 전 전체 거래로 정한다(070은 통화가 다른 거래가 없어 거른 뒤에는 환율 근거가 없다).
+- 점수는 남은 거래만 두고 날짜마다 원래 순위 순서대로 1부터 다시 매긴다(전체 순위를 그대로 두면
+  `rank_in_day ≤ 3K` 필터에 다 걸려 오류 없이 빈 목록이 된다).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -53,11 +61,32 @@ def _close_queue(txns, served, rule_hits, minutes, settings: Settings) -> pd.Dat
     return pd.concat(parts, ignore_index=True)
 
 
+def _check_view(raw: pd.DataFrame, view_bank) -> None:
+    if not isinstance(view_bank, str) or not re.fullmatch(r"[0-9]+", view_bank):
+        raise ValueError(f"view_bank는 원본 문자열 은행 ID여야 합니다(예 \"070\"): {view_bank!r}")
+    missing = [c for c in C.BANK_COLUMNS if c not in raw]
+    if missing:
+        raise ValueError(f"은행 시야 빌드에는 원본 은행 문자열 열이 필요합니다: {missing}")
+    for c in C.BANK_COLUMNS:
+        if not raw[c].map(lambda v: isinstance(v, str)).all():
+            raise ValueError(f"{c}는 원본 문자열이어야 합니다(정수로 바꾸면 012와 0012가 합쳐짐).")
+
+
+def _rerank_in_view(sc: pd.DataFrame, visible: pd.Series) -> pd.DataFrame:
+    """그 은행 거래의 점수만 남기고, 날짜마다 원래 순위 순서대로 1부터 다시 매긴다."""
+    sc = sc[sc["tx_id"].isin(set(visible))].sort_values(["day", "rank_in_day"], kind="mergesort").copy()
+    sc["rank_in_day"] = sc.groupby("day").cumcount() + 1
+    return sc.reset_index(drop=True)
+
+
 def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, settings: Settings,
-          out_dir: Path, model_cards=()) -> None:
+          out_dir: Path, model_cards=(), view_bank: str | None = None) -> None:
     out_dir = Path(out_dir)
+    if view_bank is not None:
+        _check_view(raw, view_bank)
     out_dir.mkdir(parents=True, exist_ok=True)
-    txns = raw[C.TXN_COLUMNS].copy()
+    txn_columns = C.TXN_COLUMNS + (C.BANK_COLUMNS if view_bank is not None else [])
+    txns = raw[txn_columns].copy()
     txns["tx_id"] = txns["tx_id"].astype(str)
     if "amount_usd" in raw:
         amount_usd = pd.to_numeric(raw["amount_usd"], errors="raise").astype(float)
@@ -67,9 +96,14 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
     else:
         rates = usd_rates(txns)
         txns["amount_usd"] = (txns["amount_paid"] * txns["payment_currency"].map(rates)).round(2)
+    if view_bank is not None:  # 환율을 정한 뒤에 거른다
+        involved = (txns["from_bank"] == view_bank) | (txns["to_bank"] == view_bank)
+        txns = txns[involved].reset_index(drop=True)
 
     sc = scores[C.SCORE_IN_COLUMNS].copy()  # true_label 등 다른 열은 여기서 버린다
     sc["tx_id"] = sc["tx_id"].astype(str)
+    if view_bank is not None:
+        sc = _rerank_in_view(sc, txns["tx_id"])
     rh = rule_hits[C.RULE_IN_COLUMNS].copy()
     rh["tx_id"] = rh["tx_id"].astype(str)
     rh = rh.drop_duplicates(["tx_id", "rule_id"]).sort_values(["tx_id", "rule_id"]).reset_index(drop=True)
@@ -79,7 +113,7 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
     keep = sc[(sc["rank_in_day"] <= limit) | sc["tx_id"].isin(joined.index)]
     served = txns.merge(keep, on="tx_id", how="inner")
     served["rule_ids"] = served["tx_id"].map(joined).fillna("")
-    criteria = CriteriaIndex(txns)
+    criteria = CriteriaIndex(txns, view_bank=view_bank)
     served["criteria"] = [";".join(map(str, criteria.for_tx(t))) for t in served["tx_id"]]
     served = served.sort_values(["day", "rank_in_day"], kind="mergesort")[C.SERVE_SCORE_COLUMNS]
 
@@ -89,8 +123,9 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
     rh_served = rh[rh["tx_id"].isin(set(served["tx_id"]))].reset_index(drop=True)
     queue = _close_queue(txns, served, rh_served, minutes, settings)
 
+    serve_txn_columns = C.SERVE_TXN_COLUMNS + (C.BANK_COLUMNS if view_bank is not None else [])
     files = {
-        C.TRANSACTIONS_FILE: txns[C.SERVE_TXN_COLUMNS],
+        C.TRANSACTIONS_FILE: txns[serve_txn_columns],
         C.SCORES_FILE: served,
         C.RULE_HITS_FILE: rh_served,
         C.CLOSE_QUEUE_FILE: queue,
@@ -100,6 +135,7 @@ def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, sett
         bad = C.FORBIDDEN_COLUMNS & set(df.columns)
         assert not bad, f"{name}에 금지된 열: {bad}"
         df.to_parquet(out_dir / name, index=False)
+    (out_dir / C.VIEW_FILE).write_text(json.dumps({"view_bank": view_bank}), encoding="utf-8")
     for card in model_cards:
         card = {k: v for k, v in card.items() if k not in C.FORBIDDEN_COLUMNS}
         (out_dir / f"model_card_{card['model_run_id']}.json").write_text(
@@ -110,12 +146,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--inputs", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--view-bank", default=None, help='은행 시야 빌드. 원본 문자열 은행 ID(예 "070")')
     a = ap.parse_args()
     settings = Settings.from_env()
     cards = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(a.inputs.glob(C.MODEL_CARD_GLOB))]
     build(pd.read_parquet(a.inputs / "raw.parquet"), pd.read_parquet(a.inputs / "scores.parquet"),
-          pd.read_parquet(a.inputs / "rule_hits.parquet"), settings, a.out, cards)
-    print(f"wrote {a.out}")
+          pd.read_parquet(a.inputs / "rule_hits.parquet"), settings, a.out, cards, view_bank=a.view_bank)
+    print(f"wrote {a.out}" + (f" (view_bank={a.view_bank})" if a.view_bank else ""))
 
 
 if __name__ == "__main__":

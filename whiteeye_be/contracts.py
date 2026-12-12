@@ -12,6 +12,8 @@ TXN_COLUMNS = ["tx_id", "timestamp", "sender", "receiver", "amount_paid", "payme
                "amount_received", "receiving_currency", "payment_format"]
 SCORE_IN_COLUMNS = ["tx_id", "day", "score", "rank_in_day", "model_run_id"]
 RULE_IN_COLUMNS = ["tx_id", "rule_id", "reason_text"]
+# 은행 시야 빌드용 원본 은행 문자열(DATA_SPEC §9-6). 정수로 바꾸면 012와 0012가 합쳐지므로 문자열 그대로 쓴다.
+BANK_COLUMNS = ["from_bank", "to_bank"]
 
 # 서빙 파일
 SERVE_TXN_COLUMNS = TXN_COLUMNS + ["amount_usd"]
@@ -25,6 +27,7 @@ SCORES_FILE = "scores.parquet"
 RULE_HITS_FILE = "rule_hits.parquet"
 CLOSE_QUEUE_FILE = "close_queue.parquet"
 MINUTES_FILE = "minute_counts.parquet"
+VIEW_FILE = "view.json"          # {"view_bank": "070"} — 은행 시야 빌드. 없거나 null이면 전체 시야
 SERVING_FILES = [TRANSACTIONS_FILE, SCORES_FILE, RULE_HITS_FILE, CLOSE_QUEUE_FILE, MINUTES_FILE]
 MODEL_CARD_GLOB = "model_card_*.json"
 
@@ -40,6 +43,7 @@ class Serving:
     close_queue: pd.DataFrame
     minutes: pd.DataFrame
     model_cards: list[dict]
+    view_bank: str | None = None
 
 
 def day_of(ts: pd.Series) -> pd.Series:
@@ -55,7 +59,9 @@ def load_serving(data_dir: Path) -> Serving:
     minutes["day"] = day_of(minutes["minute"])
     cards = [json.loads(p.read_text(encoding="utf-8"))
              for p in sorted(data_dir.glob(MODEL_CARD_GLOB))]
+    view = data_dir / VIEW_FILE
+    view_bank = json.loads(view.read_text(encoding="utf-8")).get("view_bank") if view.exists() else None
     return Serving(txns=txns, scores=scores,
                    rule_hits=pd.read_parquet(data_dir / RULE_HITS_FILE),
                    close_queue=pd.read_parquet(data_dir / CLOSE_QUEUE_FILE),
-                   minutes=minutes, model_cards=cards)
+                   minutes=minutes, model_cards=cards, view_bank=view_bank)

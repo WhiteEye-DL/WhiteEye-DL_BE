@@ -134,6 +134,17 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - `related`: 관련 거래 상위 10건(`/related`와 같은 범위) + ③ 연쇄 이동 근거 거래(`method: "criterion_chain"`, 범위 밖이어도 넣음). 기준 거래 뒤 거래는 `after_target: true`이고 심사 근거로 쓰지 않습니다. `direction`은 기준 계좌로 들어오면 `in`, 기준 계좌에서 나가면 `out`, 2단계 연결은 기준 거래보다 앞서면 `in`입니다.
 - `aggregates`: 보내는 계좌의 송금 · 입금, 받는 계좌의 입금 건수와 USD 합계. 창은 기준 ①·②와 같은 `[tx_time − 24h, tx_time이 든 분의 시작)`이고 기준 거래 자신은 뺍니다.
 - `unknowns`: 데이터에 없어 확인할 수 없는 것(데이터 시작 시각 이전 이력, 고객 정보 등).
+- `view_bank`: 어느 은행의 관측 범위로 계산했나. 원본 은행 문자열(예 `"070"`) 또는 `null`(전체 시야). 공통 명세 INTERFACE §7-2.
+
+#### 은행 시야 빌드 (`view_bank: "070"`, 공통 명세 §7-1 · D-F6)
+
+빌드에 `--view-bank 070`을 주면 서빙 파일이 처음부터 070이 관여한 거래(보낸 은행 또는 받은 은행이 원본 문자열 `"070"`)만 담습니다. 그래서 오늘 검토 목록 · `/related` · CaseFacts · 마감 · 묶음 · 재생 모두 070이 볼 수 있는 거래만 씁니다. 경로 · 키는 그대로이고, CaseFacts의 판정 · 문장만 이렇게 달라집니다.
+- `rank_in_day` · `rank`는 070 거래 안에서 날짜마다 1부터 다시 매긴 순위입니다(원래 순위 순서 유지).
+- 070 계좌는 입출금이 다 보이고, 다른 은행 계좌는 070과 주고받은 거래만 보입니다.
+- ③ 연쇄 이동: 보이는 거래로 3단계를 찾으면 `true`, 못 찾았는데 거슬러 올라간 길에 다른 은행 계좌가 있으면 `null`(판단 불가), 길이 모두 070 계좌면 `false`.
+- ⑤ 여러 계좌에서 모임: 보이는 송금 계좌만 셉니다. 3곳 이상이면 `true`, 아니면 받는 계좌가 070 계좌일 때 `false`, 다른 은행 계좌면 `null`.
+- ①·②·④는 보내는 계좌 자신의 거래라 정의 그대로 계산합니다. `aggregates`의 건수 · 합계도 070에서 보이는 거래만 셉니다.
+- `unknowns`에 「상대 계좌의 다른 은행 거래는 이 은행에서 확인할 수 없음 …」이 늘 들어가고, ③ · ⑤가 `null`이면 그 이유 문장이 붙습니다(숫자를 넣지 않아 템플릿 의견의 `missing_info`에도 나갑니다).
 
 ### ReviewAssist — AI 심사 의견 (검증 후)
 
@@ -212,7 +223,8 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `scores_<model_run_id>.parquet` | `tx_id, day, score, rank_in_day, model_run_id` | score는 raw. 동점은 tx_id 오름차순으로 순위 고정 |
 | `rule_hits_v<번호>.parquet` | `tx_id, rule_id, reason_text` | 모의 규칙 버전 고정. 기준모델 · 평가 담당 |
 | `related_<run_id>.parquet` (선택) | `anchor_tx_id, related_tx_id, rank, score, method` | 기준 시각 이전 거래만. 없으면 BE가 단순 방식으로 만듦 |
-| `model_card_<model_run_id>.json` | 모델명, 학습 기간, 데이터 버전, Val 지표, 생성 시각, 커밋 해시 | |
+| `model_card_<model_run_id>.json` | 모델명, 학습 기간, 데이터 버전, Val 지표, 생성 시각, 커밋 해시 | `scenario` · `status` · `view_bank`가 있으면 그대로 넘김(예 `C-ref` · `reference`) |
+| 거래 파일의 `from_bank` · `to_bank` (은행 시야 빌드에 필수) | 원본 은행 문자열 | 정수로 바꾸지 않음(012와 0012가 합쳐짐, DATA_SPEC §9-6). 계좌 ID `70:…`의 앞자리로 거르지 않음 |
 
 - 서비스 파일에는 `true_label` · `split` · 정답 그룹 ID를 넣지 않습니다.
 - 원본 거래(금액 · 통화 · 계좌 · 지급 방식)는 데이터 담당의 공통 데이터에서 `tx_id`로 붙입니다.
@@ -239,4 +251,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v3.0 | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
 | v3.1 | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
 | v3.2 | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
-| **v3.4** | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`. v3.3(BE #30, 070 빌드)과 따로 올림. 기존 경로 · 키 변화 없음 |
+| v3.3 | 2026-12-12 | 이성진 | 070 은행 시야 빌드(`--view-bank 070`, 공통 명세 §7-1). CaseFacts에 `view_bank` 추가(전체 시야는 `null`). 은행 시야에서 ③ · ⑤가 다른 은행 구간에서 끊기면 `met: null`(D-F6), 순위는 070 안에서 1부터. 기존 경로 · 키 변화 없음 |
+| **v3.4** | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`. 기존 경로 · 키 변화 없음 |
