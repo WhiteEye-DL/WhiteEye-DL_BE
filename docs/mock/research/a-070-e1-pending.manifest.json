@@ -1,0 +1,17 @@
+{
+  "run_id": "a-070-e1-pending",
+  "bank_id": "070",
+  "scenario": "A",
+  "model_id": "E1-LightGBM",
+  "data_version": "pending",
+  "split_version": "common_v1",
+  "model_version": "pending",
+  "feature_set": "pending",
+  "seeds": [],
+  "training_scope": "070 관여 9/2~5",
+  "evaluation_scope": "070 관여 9/7~8",
+  "candidate_count": 99452,
+  "status": "not_run",
+  "created_at": "2026-12-11T22:00:00+09:00",
+  "notes": "미실행 형식 예시. 결과가 나오면 값을 채운다"
+}

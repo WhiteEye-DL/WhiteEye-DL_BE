@@ -83,6 +83,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 5 보완 | 검증에 법령 조각(`WHITEEYE_LAWS_PATH`) 연결 · `kb_version` 기록 | #27 | 합쳐짐(12/11). 시연 방식(검색 연동 · `stored`)은 양대천 결정 대기 |
 | 6 | 모의 보고서 저장 · 수정 · 버전 API | #23 | 합쳐짐 |
 | 6 보완 | 담당자 의견 작성자 `by` · 의견 작성자는 보고서 검토자 불가 | #28 | 리뷰 대기. FE #14와 같은 규칙 |
+| 방향 수정 2 | 연구 결과 읽기 전용 API (`/api/research/runs` · `metrics` · `case-comparison`, `WHITEEYE_RESEARCH_DIR`) + Swagger 설명 · `docs/openapi.json` (API v3.4) | #31 | 리뷰 대기. AI `exp/bank070-weekend` fixture 4세트 · 예비 결과 A · B1 통과. #30(v3.3)과 따로 올림 |
 | 7 | 화면 연동 | — | FE 디자인 개편은 main에 들어감. FE #14(김성진) 병합 뒤 심사·보고 화면 이식. 규칙 대조: FE 목업 · BE 가짜 데이터의 R-xx가 AI mock-v1과 다름(연동 PR에서 맞춤) |
 
 계획과 다르게 정한 것(장부의 Ruling 요약):

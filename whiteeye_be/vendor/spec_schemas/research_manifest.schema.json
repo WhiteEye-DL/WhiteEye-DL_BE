@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteeye-dl.github.io/spec/schemas/research_manifest.schema.json",
+  "title": "연구 결과 묶음 manifest",
+  "description": "INTERFACE §7-3. 결과 파일 한 묶음(run)에 하나.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "bank_id",
+    "scenario",
+    "model_id",
+    "data_version",
+    "split_version",
+    "model_version",
+    "feature_set",
+    "seeds",
+    "training_scope",
+    "evaluation_scope",
+    "candidate_count",
+    "status",
+    "created_at"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "bank_id": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "원본 은행 ID 문자열(예 \"070\"). 정수로 바꾸지 않는다(DATA §9-6)"
+    },
+    "scenario": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B1",
+        "C-ref"
+      ],
+      "description": "A = 070 은행 시야(필수), B1 = A + 공유 통계 1개(선택), C-ref = 기존 전체 시야 점수의 같은 후보 재채점(참고)"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "split_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_version": {
+      "type": "string"
+    },
+    "feature_set": {
+      "type": "string"
+    },
+    "seeds": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "training_scope": {
+      "type": "string",
+      "description": "예: 070 A 9/2~5 / 기존 전체 시야(C-ref)"
+    },
+    "evaluation_scope": {
+      "type": "string",
+      "description": "예: 070 관여 9/7~8"
+    },
+    "candidate_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "preliminary",
+        "final",
+        "not_run",
+        "reference"
+      ],
+      "description": "예비 · 확정 · 미실행 · 참고(C-ref처럼 조건이 다른 결과)"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

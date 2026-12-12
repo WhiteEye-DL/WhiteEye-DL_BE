@@ -1,0 +1,17 @@
+{
+ "run_id": "FIXTURE-B1-not-run",
+ "bank_id": "070",
+ "scenario": "B1",
+ "model_id": "E7-LightGBM+B1",
+ "data_version": "FIXTURE-synthetic",
+ "split_version": "common_v1",
+ "model_version": "FIXTURE-s42",
+ "feature_set": "FIXTURE",
+ "seeds": [],
+ "training_scope": "070 A + B1 통계 1열 9/2~5 (가짜)",
+ "evaluation_scope": "070 관여 9/7~8 (가짜 후보 하루 1,500건)",
+ "status": "not_run",
+ "created_at": "2026-12-12T12:00:00+09:00",
+ "notes": "FIXTURE — 화면 · API 개발용 가짜 값. 실제 실험 결과가 아님",
+ "candidate_count": 3000
+}

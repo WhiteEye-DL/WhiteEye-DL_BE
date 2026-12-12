@@ -27,6 +27,7 @@ class Settings:
     review_generator: str = "template"            # template · stored (유료 API 없음, D-F2)
     review_store: Path = field(default_factory=lambda: Path("data/review_opinions"))
     laws_path: Path | None = None                 # 법령 조각 laws.jsonl (가공 데이터, 저장소 밖 · 팀 드라이브)
+    research_dir: Path | None = None              # 연구 결과 파일 폴더 (INTERFACE §7-3). 없으면 연구 API는 빈 목록
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,4 +41,6 @@ class Settings:
             review_generator=os.environ.get("WHITEEYE_REVIEW_GENERATOR", "template"),
             review_store=Path(os.environ.get("WHITEEYE_REVIEW_STORE", "data/review_opinions")),
             laws_path=Path(os.environ["WHITEEYE_LAWS_PATH"]) if os.environ.get("WHITEEYE_LAWS_PATH") else None,
+            research_dir=(Path(os.environ["WHITEEYE_RESEARCH_DIR"])
+                          if os.environ.get("WHITEEYE_RESEARCH_DIR") else None),
         )

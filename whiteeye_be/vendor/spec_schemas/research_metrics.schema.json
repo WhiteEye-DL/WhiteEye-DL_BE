@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whiteeye-dl.github.io/spec/schemas/research_metrics.schema.json",
+  "title": "연구 결과 지표 한 행(은행 · 시나리오 · 모델 · 날짜 · K)",
+  "description": "INTERFACE §7-3. 미실행 조합은 status=not_run 이고 지표 값은 null. 화면은 null 을 N/A로 표시한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "bank_id",
+    "scenario",
+    "model_id",
+    "day",
+    "k",
+    "k_ratio",
+    "n_candidates",
+    "n_positives",
+    "n_reviewed",
+    "n_tp",
+    "n_fp",
+    "ap",
+    "recall_at_k",
+    "precision_at_k",
+    "n_observable_patterns",
+    "n_detected_patterns",
+    "status",
+    "run_id"
+  ],
+  "properties": {
+    "bank_id": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "description": "원본 은행 ID 문자열(예 \"070\"). 정수로 바꾸지 않는다(DATA §9-6)"
+    },
+    "scenario": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B1",
+        "C-ref"
+      ],
+      "description": "A = 070 은행 시야(필수), B1 = A + 공유 통계 1개(선택), C-ref = 기존 전체 시야 점수의 같은 후보 재채점(참고)"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "day": {
+      "type": "string",
+      "pattern": "^2022-09-0[78]$|^all$",
+      "description": "평가 날짜(9/7 · 9/8) 또는 all(구간 합계)"
+    },
+    "k": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "k_ratio": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "n_candidates": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "n_positives": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "n_reviewed": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "n_tp": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "n_fp": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "ap": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "recall_at_k": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "precision_at_k": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "n_observable_patterns": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "그 은행 평가 후보에 양성이 든 패턴 수. 0이면 발견률 N/A"
+    },
+    "n_detected_patterns": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "preliminary",
+        "final",
+        "not_run",
+        "reference"
+      ],
+      "description": "예비 · 확정 · 미실행 · 참고(C-ref처럼 조건이 다른 결과)"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "manifest.run_id 와 같아야 함"
+    }
+  }
+}

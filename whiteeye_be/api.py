@@ -29,6 +29,8 @@ from .related import NotVisible, RelatedIndex
 from .replay import ReplayEngine
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
 from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
+from .openapi_docs import annotate
+from .research import ResearchResults, load_research, pick
 from .review_assist import AssistStore, assist, law_kb_for, make_generator, public_assist
 from .reviews import ReviewIn, ReviewStore
 
@@ -57,6 +59,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.laws = law_kb_for(settings.review_generator, settings.laws_path)   # 데이터 읽기 전에 먼저 멈춤
+        app.state.research = (load_research(settings.research_dir) if settings.research_dir
+                              else ResearchResults())                                 # 잘못된 결과 파일도 먼저 멈춤
         serving = load_serving(settings.data_dir)
         index = RelatedIndex(serving.txns)
         app.state.serving = serving
@@ -401,6 +405,27 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     def models():
         return app.state.serving.model_cards
 
+    # ---- 연구 결과 (읽기 전용, INTERFACE §7-3) ----
+    @app.get("/api/research/runs")
+    def research_runs(bank_id: str | None = None, scenario: str | None = None, model_id: str | None = None,
+                      status: str | None = None):
+        return pick(app.state.research.runs, bank_id=bank_id, scenario=scenario, model_id=model_id,
+                    status=status)
+
+    @app.get("/api/research/metrics")
+    def research_metrics(bank_id: str | None = None, scenario: str | None = None,
+                         model_id: str | None = None, day: str | None = None, k: int | None = None,
+                         run_id: str | None = None):
+        return pick(app.state.research.metrics, bank_id=bank_id, scenario=scenario, model_id=model_id,
+                    day=day, k=k, run_id=run_id)
+
+    @app.get("/api/research/case-comparison")
+    def research_case_comparison(tx_id: int | None = None, day: str | None = None,
+                                 bank_id: str | None = None, scenario: str | None = None,
+                                 model_id: str | None = None, run_id: str | None = None):
+        return pick(app.state.research.case_comparison, tx_id=tx_id, day=day, bank_id=bank_id,
+                    scenario=scenario, model_id=model_id, run_id=run_id)
+
     # ---- WebSocket ----
     @app.websocket("/ws/replay")
     async def ws_replay(ws: WebSocket):
@@ -425,6 +450,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
                 await publish_pending()   # 화면 갱신은 mark를 받았을 때(run_receiver → broadcast)
 
     app.state.broadcast = broadcast
+    annotate(app)   # Swagger(/docs) 분류 · 요약 · 응답 예시
     return app
 
 

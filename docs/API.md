@@ -1,4 +1,4 @@
-# API 계약 v3.2 (2026-12-11)
+# API 계약 v3.4 (2026-12-12)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -8,6 +8,7 @@
 - **정답(`true_label`)과 정답 패턴 그룹 ID는 어떤 응답에도 들어가지 않습니다.**
 - 이 서비스는 과거 거래 재생 시연입니다. 실시간 탐지가 아닙니다.
 - 가짜 응답 예시는 [`docs/mock/`](mock/)에 있습니다. FE는 이 파일로 먼저 붙이면 됩니다.
+- **Swagger**: 서버를 띄우고 `/docs`(Swagger UI) · `/redoc`을 열면 경로별 분류 · 설명 · 응답 예시(위 mock)를 볼 수 있습니다. 서버 없이 보려면 [`docs/openapi.json`](openapi.json)을 [editor.swagger.io](https://editor.swagger.io)에 불러오면 됩니다. 경로를 더하면 `whiteeye_be/openapi_docs.py` 표에도 넣고 `python -m whiteeye_be.openapi_docs`로 다시 만듭니다(빠지면 서버가 시작 안 함, 파일이 어긋나면 테스트 실패).
 
 ## 0. 오늘 검토 목록 — (가) 통합 목록
 
@@ -93,6 +94,9 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | `GET /api/reports/{report_id}/versions` | — | 모든 버전, 오래된 순 ([versions](mock/report_versions.json)) | 없는 보고서 404 |
 | `GET /api/transactions/{tx_id}/report` | — | 그 거래 보고서의 최신 버전 | 없으면 404 |
 | `GET /api/models` | — | 모델 카드 목록 ([models](mock/models.json)) | — |
+| `GET /api/research/runs?bank_id&scenario&model_id&status` | — | 연구 결과 묶음(manifest) 목록 ([research_runs](mock/research_runs.json)) | 조건이 틀리면 빈 목록 |
+| `GET /api/research/metrics?bank_id&scenario&model_id&day&k&run_id` | — | 지표 행 목록 ([research_metrics](mock/research_metrics.json)) | 조건이 틀리면 빈 목록, `k`가 정수 아님 422 |
+| `GET /api/research/case-comparison?tx_id&day&bank_id&scenario&model_id&run_id` | — | 같은 사례 비교 행 목록 ([research_case_comparison](mock/research_case_comparison.json)) | 조건이 틀리면 빈 목록, `tx_id`가 정수 아님 422 |
 
 ### Queue · RuleOutside
 
@@ -166,6 +170,16 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - `base_version`(읽은 버전)은 필수입니다. 그사이 다른 버전이 생겼으면 409로 막습니다.
 - 거래 하나에 보고서 하나(`report_id = "R-" + case_id`). 다시 만들려 하면 409와 함께 기존 `report_id`를 알려 줍니다.
 
+### Research — 연구 결과 (읽기 전용, 연구 화면 S1 · S2 전용)
+
+공통 연동 명세 INTERFACE §7-3의 `manifest` · `metrics` · `case_comparison`을 **계산 없이 그대로** 내줍니다. AI가 미리 만든 결과 파일을 `WHITEEYE_RESEARCH_DIR` 폴더에 두면 서버가 시작할 때 읽습니다.
+
+- 결과 묶음(run) 하나 = 파일 3개. AI `docs/result_contract`와 같은 배치 두 가지를 읽습니다: `<이름>.manifest.json` · `<이름>.metrics.json` · `<이름>.case_comparison.json`, 또는 `<폴더>/manifest.json` · `metrics.json` · `case_comparison.json` ([예시 묶음](mock/research/), 공통 명세 예시를 나눈 것).
+- 시작할 때 공통 명세 스키마(`whiteeye_be/vendor/spec_schemas/`, github.io `dd99e08`)로 검사합니다. 정해진 칸 밖의 값(정답 라벨 · 패턴 ID 포함), 정수 은행 ID, manifest와 다른 `run_id` · `bank_id` · `scenario` · `model_id` · `status`, C-ref가 아닌 행의 `rank_global`, 빠진 묶음 파일, 겹치는 `run_id`가 있으면 **서버를 띄우지 않습니다**. AI fixture 4세트와 12/12 예비 결과(`prelim_070`, A · B1)가 통과하는 것을 확인했습니다.
+- `WHITEEYE_RESEARCH_DIR`이 없으면 세 경로 모두 빈 목록입니다. 화면은 결과가 없거나 `status = not_run`이면 N/A로 표시하고 가짜 수치로 채우지 않습니다. `preliminary`는 「예비」로 표시합니다.
+- 조건(쿼리)은 모두 선택이고 같은 값인 행만 남깁니다. 정렬은 묶음 이름 순 → 파일 안 순서입니다.
+- 이 경로의 C-ref(전체 시야 참고) 값은 연구 화면에서만 씁니다. 담당자 화면 · CaseFacts · RAG 입력에는 넣지 않습니다(INTERFACE §7-2).
+
 ### Review — 담당자 의견
 
 `opinion`: `"priority_report"`(우선 보고 검토) · `"investigate"`(추가 조사) · `"exclude"`(제외). `reason`은 공백을 뺀 뒤 1자 이상.
@@ -224,4 +238,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v2.5.1 | 2026-12-10 | 이성진 | 보고서 `5_suspicion_basis.ai_generator`(`mode` · `generated_at`) 추가 — 템플릿 · 저장본 · 실제 RAG 구분(양대천 #25 제안). 검증기를 AI `main`(2dfc77b)으로 갱신 |
 | v3.0 | 2026-12-10 | 이성진 | 심사 기준 ⑤ 추가와 경계 조건(이재혁 동의): 같은 분 거래 제외, ② 값 이름 `recv_sum_24h`·`amount_paid` → `recv_usd_24h`·`amount_usd`(USD 비교), 자기 이체 집계 제외, ④ USD 비교와 환산 가능한 비자기 이체 이력 3건 미만 또는 기준 거래 환산 불가 시 `met: null`, `criteria_version: be-v3-c1to5`. **CaseFacts · 보고서 ②·④ 값 키가 바뀜** — 경로는 그대로 |
 | v3.1 | 2026-12-11 | 이성진 | 심사 의견 검증에 법령 조각(`WHITEEYE_LAWS_PATH`)을 넘김 — RAG 조각 ID 인용이 전부 막히던 문제(이재혁 확인). 응답 `kb_version`, 보고서 `ai_generator.kb_version` 추가. `stored`는 법령 파일 없으면 시작 안 함. 기존 경로 · 키 변화 없음 |
-| **v3.2** | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
+| v3.2 | 2026-12-11 | 이성진 | 담당자 의견에 작성자 `by`(선택) 추가, 보고서 `reviewer_opinion.by`. 의견 작성자도 보고서 검토자가 될 수 없음(FE #14 규칙과 맞춤). 기존 경로 · 키 변화 없음 |
+| **v3.4** | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`. v3.3(BE #30, 070 빌드)과 따로 올림. 기존 경로 · 키 변화 없음 |

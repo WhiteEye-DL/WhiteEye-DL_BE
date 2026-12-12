@@ -1,0 +1,22 @@
+[
+  {
+    "bank_id": "070",
+    "scenario": "A",
+    "model_id": "E1-LightGBM",
+    "day": "2022-09-07",
+    "k": 500,
+    "k_ratio": null,
+    "n_candidates": 49726,
+    "n_positives": null,
+    "n_reviewed": null,
+    "n_tp": null,
+    "n_fp": null,
+    "ap": null,
+    "recall_at_k": null,
+    "precision_at_k": null,
+    "n_observable_patterns": null,
+    "n_detected_patterns": null,
+    "status": "not_run",
+    "run_id": "a-070-e1-pending"
+  }
+]

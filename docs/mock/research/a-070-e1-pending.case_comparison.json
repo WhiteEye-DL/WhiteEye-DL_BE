@@ -1,0 +1,18 @@
+[
+  {
+    "bank_id": "070",
+    "tx_id": 0,
+    "day": "2022-09-07",
+    "scenario": "A",
+    "model_id": "E1-LightGBM",
+    "rank_in_bank": null,
+    "rank_global": null,
+    "score": null,
+    "in_top_k": null,
+    "k": 500,
+    "as_of": "2022-09-07T23:59",
+    "observation_scope": "bank_involved",
+    "status": "not_run",
+    "run_id": "a-070-e1-pending"
+  }
+]
