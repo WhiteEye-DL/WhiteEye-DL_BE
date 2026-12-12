@@ -72,6 +72,8 @@ class MemoryBus:
             for i, m in enumerate(self.poll(topic, group)):
                 h = self._hdr[topic][start + i]
                 yield {**m, "_offset": start + i, **({"_headers": dict(h)} if h else {})}
+            if self._pos[(topic, group)] < len(self._log[topic]):
+                continue                             # 넘겨주는 사이 더 왔다 — 기다리면 그 신호를 놓친다
             self._new.clear()
             await self._new.wait()
 

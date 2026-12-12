@@ -47,29 +47,33 @@ def relation_label(anchor, row, hop: int) -> str:
 
 
 class RelatedIndex:
+    """계좌 → 닿는 거래. 계좌를 정수로 바꿔 한 단계의 계좌들을 한 번에 찾는다.
+
+    계좌마다 따로 찾으면 허브 계좌의 2단계가 거래 하나에 수천 번이라, 은행 시야 500건 마감이 30초 넘게 걸렸다.
+    """
+
     def __init__(self, txns: pd.DataFrame):
         t = txns.sort_values(["timestamp", "tx_id"], kind="mergesort").reset_index(drop=True)
         self.t = t
         self.ts = t["timestamp"].to_numpy()
+        self.amount = t["amount_usd"].to_numpy(dtype=float)
         self.pos_of = {tx: i for i, tx in enumerate(t["tx_id"])}
-        # 허브 계좌는 닿는 행이 수만 개라 행마다 DataFrame에 묻지 않고 배열로 읽는다
-        self.snd = t["sender"].to_numpy()
-        self.rcv = t["receiver"].to_numpy()
-        by_acct: dict[str, list[int]] = {}
-        for i, (s, r) in enumerate(zip(t["sender"], t["receiver"])):
-            by_acct.setdefault(s, []).append(i)
-            if r != s:
-                by_acct.setdefault(r, []).append(i)
-        # 행 위치는 timestamp 순으로 쌓였으므로 이미 정렬돼 있다
-        self.by_acct = {a: np.asarray(v, dtype=np.int64) for a, v in by_acct.items()}
+        n = len(t)
+        codes, _ = pd.factorize(pd.concat([t["sender"], t["receiver"]], ignore_index=True))
+        self.snd, self.rcv = codes[:n].astype(np.int64), codes[n:].astype(np.int64)
+        # (계좌, 행 위치) 순으로 늘어놓은 표. 행 위치가 시각순이라 계좌 하나 · 시간 구간 하나가 이어진 한 토막이 된다
+        rows = np.arange(n, dtype=np.int64)
+        other = self.rcv != self.snd            # 자기 이체는 한 번만
+        self._n = max(n, 1)
+        self._keys = np.sort(np.concatenate([self.snd * self._n + rows, (self.rcv * self._n + rows)[other]]))
 
-    def _touching(self, account: str, lo, hi) -> np.ndarray:
-        rows = self.by_acct.get(account)
-        if rows is None:
-            return np.empty(0, dtype=np.int64)
-        ts = self.ts[rows]
-        a, b = np.searchsorted(ts, lo, "left"), np.searchsorted(ts, hi, "right")
-        return rows[a:b]
+    def _touching(self, accounts: np.ndarray, lo: int, hi: int) -> np.ndarray:
+        """accounts 중 하나라도 닿는 행 위치 [lo, hi) — 중복 없이"""
+        a = np.searchsorted(self._keys, accounts * self._n + lo, "left")
+        b = np.searchsorted(self._keys, accounts * self._n + hi, "left")
+        size = b - a
+        at = np.repeat(a - np.concatenate([[0], np.cumsum(size)[:-1]]), size) + np.arange(size.sum())
+        return np.unique(self._keys[at] % self._n)
 
     def related(self, tx_id: str, visible_until: pd.Timestamp, settings: Settings) -> Related:
         if tx_id not in self.pos_of:
@@ -79,36 +83,33 @@ class RelatedIndex:
         t0 = anchor["timestamp"]
         if t0 > visible_until:
             raise NotVisible(tx_id)
-        lo = np.datetime64(t0 - settings.window)
-        hi = np.datetime64(min(t0 + settings.window, visible_until))
+        lo = int(np.searchsorted(self.ts, np.datetime64(t0 - settings.window), "left"))
+        hi = int(np.searchsorted(self.ts, np.datetime64(min(t0 + settings.window, visible_until)), "right"))
 
-        hop_of: dict[int, int] = {}
-        visited = {anchor["sender"], anchor["receiver"]}
-        frontier = set(visited)
+        visited = frontier = np.unique([self.snd[p], self.rcv[p]])
+        found = np.array([p], dtype=np.int64)          # 기준 거래는 결과에서 뺀다
+        rows, hops = [], []
         for hop in range(1, settings.hops + 1):
-            nxt: set[str] = set()
-            for acct in frontier:
-                for i in self._touching(acct, lo, hi).tolist():
-                    if i == p or i in hop_of:
-                        continue
-                    hop_of[i] = hop
-                    for other in (self.snd[i], self.rcv[i]):
-                        if other not in visited:
-                            nxt.add(other)
-            visited |= nxt
-            frontier = nxt
+            if not len(frontier):
+                break
+            new = np.setdiff1d(self._touching(frontier, lo, hi), found, assume_unique=True)
+            rows.append(new)
+            hops.append(np.full(len(new), hop))
+            found = np.concatenate([found, new])
+            frontier = np.setdiff1d(np.concatenate([self.snd[new], self.rcv[new]]), visited)
+            visited = np.concatenate([visited, frontier])
 
-        if not hop_of:
+        row = np.concatenate(rows) if rows else np.empty(0, dtype=np.int64)
+        if not len(row):
             return Related([], 0, visible_until)
-        rows = self.t.loc[list(hop_of)].assign(hop=[hop_of[i] for i in hop_of])
-        rows = rows.sort_values(["hop", "amount_usd", "timestamp", "tx_id"],
-                                ascending=[True, False, True, True], kind="mergesort")
-        top = rows.head(settings.related_limit)
-        items = [RelatedItem(tx_id=r.tx_id, rank=n + 1, hop=int(r.hop),
-                             relation=relation_label(anchor, r._asdict(), int(r.hop)),
-                             method="simple_direct" if r.hop == 1 else "simple_hop")
-                 for n, r in enumerate(top.itertuples(index=False))]
-        return Related(items, max(0, len(rows) - settings.related_limit), visible_until)
+        hop_of = np.concatenate(hops)
+        # 단계 → 금액 큰 순 → 시각 → tx_id. 행 위치가 이미 (시각, tx_id) 순이다
+        top = np.lexsort((row, -self.amount[row], hop_of))[:settings.related_limit]
+        items = []
+        for rank, (r, hop) in enumerate(zip(self.t.iloc[row[top]].to_dict("records"), hop_of[top].tolist()), 1):
+            items.append(RelatedItem(tx_id=r["tx_id"], rank=rank, hop=hop, relation=relation_label(anchor, r, hop),
+                                     method="simple_direct" if hop == 1 else "simple_hop"))
+        return Related(items, max(0, len(row) - settings.related_limit), visible_until)
 
 
 def hub_accounts(txns: pd.DataFrame, day: str, top_pct: float) -> frozenset[str]:

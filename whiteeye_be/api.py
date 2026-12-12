@@ -84,7 +84,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         if start_consumers:
             if settings.scorer_in_app:  # 로컬 개발용. compose에서는 scorer가 별도 컨테이너
                 tasks.append(asyncio.create_task(run_scorer(app.state.bus, scores_by_id(serving), settings.run_id)))
-            tasks.append(asyncio.create_task(run_receiver(app.state.bus, handle, settings.run_id,
+            tasks.append(asyncio.create_task(run_receiver(app.state.bus, handle_async, settings.run_id,
                                                           on_mark=lambda events: broadcast())))
             await asyncio.sleep(0.5)  # 받는 쪽이 끝 위치를 잡은 뒤 첫 창을 보냄
         await publish_pending()
@@ -122,18 +122,38 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             return Response(generate_openmetrics(m.registry), media_type=OPENMETRICS_TYPE)
         return Response(generate_latest(m.registry), media_type=CONTENT_TYPE_LATEST)
 
+    async def handle_async(msg: dict) -> list[str]:
+        """alerts에서 받은 메시지 하나 반영 + 지표
+
+        마감 계산은 몇 초 걸려 다른 스레드에서 돌린다 — 그동안에도 API · 화면이 답한다.
+        """
+        e = engine()
+        t0 = time.perf_counter()
+        due = receive(msg)
+        load_id = e.load_id
+        events = e.finish_close(load_id, await asyncio.to_thread(e.close_job())) if due else []
+        return applied(msg, events, time.perf_counter() - t0)
+
     def handle(msg: dict) -> list[str]:
-        """alerts에서 받은 메시지 하나 반영 + 지표"""
+        """handle_async와 같은 일을 한 번에 (테스트용)"""
+        e = engine()
+        t0 = time.perf_counter()
+        events = e.finish_close(e.load_id, e.close_job()()) if receive(msg) else []
+        return applied(msg, events, time.perf_counter() - t0)
+
+    def receive(msg: dict) -> bool:
         e = engine()
         current = msg.get("load") == e.load_id
         if current and msg.get("kind") == "alert":
             m.received.inc()
             if msg["tx_id"] in e.received.rows:
                 m.duplicate.inc()
-        t0 = time.perf_counter()
-        events = e.apply(msg)
-        if current and msg.get("kind") == "mark":
-            m.tick.labels(stage="apply").observe(time.perf_counter() - t0, tracing.exemplar())
+        return e.receive(msg)
+
+    def applied(msg: dict, events: list[str], seconds: float) -> list[str]:
+        e = engine()
+        if msg.get("load") == e.load_id and msg.get("kind") == "mark":
+            m.tick.labels(stage="apply").observe(seconds, tracing.exemplar())
             m.lag.set(e.lag_seconds())
         if "closed" in events:
             cq = app.state.serving.close_queue

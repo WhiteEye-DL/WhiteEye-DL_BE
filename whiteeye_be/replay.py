@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 
 import pandas as pd
@@ -95,21 +96,37 @@ class ReplayEngine:
         return w
 
     def apply(self, msg: dict) -> list[str]:
+        if not self.receive(msg):
+            return []
+        return self.finish_close(self.load_id, self.close_job()())
+
+    def receive(self, msg: dict) -> bool:
+        """메시지 하나 반영. 그날 24:00까지 다 받아 이제 마감할 차례면 True"""
         if msg.get("load") != self.load_id:
-            return []                                  # 이전 재생의 늦은 메시지
+            return False                               # 이전 재생의 늦은 메시지
         self.received.apply(msg)
         if msg["kind"] != "mark":
-            return []
+            return False
         self._acked = max(self._acked, int(msg["seq"]))
         for s in [s for s in self._sent_at if s <= self._acked]:
             del self._sent_at[s]
         if self.close is None and self.received.watermark is not None and self.received.watermark >= self.midnight:
-            self.close = close_day(self._serving_received(), self.index, self.day, self.settings)
-            self.playing = False
-            self._observe()
-            return ["closed"]
+            return True
         self._observe()
-        return []
+        return False
+
+    def close_job(self) -> Callable[[], DayClose]:
+        """마감 계산 하나. 쓸 값을 여기서 다 잡아 두므로 다른 스레드에서 돌려도 된다"""
+        serving, index, day, settings = self._serving_received(), self.index, self.day, self.settings
+        return lambda: close_day(serving, index, day, settings)
+
+    def finish_close(self, load_id: str, close: DayClose) -> list[str]:
+        if load_id != self.load_id:
+            return []                                  # 계산하는 사이 다시 불러왔다
+        self.close = close
+        self.playing = False
+        self._observe()
+        return ["closed"]
 
     # ---- 읽기 ----
     @property

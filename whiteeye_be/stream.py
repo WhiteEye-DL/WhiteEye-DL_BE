@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import inspect
 import math
 import time
 from collections.abc import Awaitable, Callable
@@ -117,7 +118,11 @@ async def run_scorer(bus: Bus, scores: dict[str, dict], run_id: str, group: str 
             first_ns, n_in, n_out = None, 0, 0
 
 
-async def run_receiver(bus: Bus, handle: Callable[[dict], list[str]], run_id: str,
+async def _result(events):
+    return await events if inspect.isawaitable(events) else events
+
+
+async def run_receiver(bus: Bus, handle: Callable[[dict], list[str] | Awaitable[list[str]]], run_id: str,
                        on_mark: Callable[[list[str]], Awaitable[None]] | None = None) -> None:
     """handle: engine.apply 또는 지표까지 다는 api의 handle
 
@@ -127,12 +132,12 @@ async def run_receiver(bus: Bus, handle: Callable[[dict], list[str]], run_id: st
         headers = m.pop("_headers", None)
         if m.get("kind") == "mark" and tracing.has_parent(headers):
             with tracing.span("tick.apply", parent=headers, seq=m.get("seq")) as applied:
-                events = handle(m)
+                events = await _result(handle(m))
             if on_mark is not None:
                 with tracing.span("tick.broadcast", parent=applied, seq=m.get("seq")):
                     await on_mark(events)
             continue
-        events = handle(m)
+        events = await _result(handle(m))
         if m.get("kind") == "mark" and on_mark is not None:
             await on_mark(events)
 
