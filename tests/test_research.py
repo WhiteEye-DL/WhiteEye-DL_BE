@@ -172,3 +172,29 @@ def test_swagger_ui_and_tags(client):
     op = spec["paths"]["/api/research/metrics"]["get"]
     assert op["tags"] == ["연구 결과"]
     assert op["responses"]["200"]["content"]["application/json"]["example"][0]["status"] == "not_run"
+
+
+def test_status_filter_on_metrics_and_cases(client):
+    """대천 #31 리뷰: status 조건이 조용히 무시되면 예비 행이 확정처럼 섞인다."""
+    m = client.get("/api/research/metrics", params={"status": "reference"}).json()
+    assert m and {r["status"] for r in m} == {"reference"}
+    c = client.get("/api/research/case-comparison", params={"status": "reference"}).json()
+    assert c and {r["status"] for r in c} == {"reference"}
+    assert client.get("/api/research/metrics", params={"status": "final"}).json() == []
+
+
+def test_app_starts_without_mock_folder(serve_dir, tmp_path, monkeypatch):
+    """대천 #31 리뷰: 이미지에 docs/mock이 없어도 API는 떠야 한다(응답 예시만 빠짐)."""
+    from whiteeye_be import openapi_docs
+    monkeypatch.setattr(openapi_docs, "MOCK", tmp_path / "no-mock")
+    s = Settings(k=K, data_dir=serve_dir, db_path=tmp_path / "r.sqlite")
+    with TestClient(create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)) as c:
+        assert c.get("/api/days").status_code == 200
+        assert c.get("/openapi.json").status_code == 200
+
+
+def test_docker_image_carries_mock_examples():
+    """Dockerfile이 docs/mock을 복사하고 .dockerignore가 그 폴더를 빼지 않는다."""
+    root = Path(__file__).resolve().parents[1]
+    assert "COPY docs/mock ./docs/mock" in (root / "Dockerfile").read_text(encoding="utf-8")
+    assert "!docs/mock" in (root / ".dockerignore").read_text(encoding="utf-8").split()

@@ -4,5 +4,6 @@
 data
 tests
 docs
+!docs/mock
 **/__pycache__
 .pytest_cache

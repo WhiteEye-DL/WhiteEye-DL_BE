@@ -416,16 +416,17 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     @app.get("/api/research/metrics")
     def research_metrics(bank_id: str | None = None, scenario: str | None = None,
                          model_id: str | None = None, day: str | None = None, k: int | None = None,
-                         run_id: str | None = None):
+                         run_id: str | None = None, status: str | None = None):
         return pick(app.state.research.metrics, bank_id=bank_id, scenario=scenario, model_id=model_id,
-                    day=day, k=k, run_id=run_id)
+                    day=day, k=k, run_id=run_id, status=status)
 
     @app.get("/api/research/case-comparison")
     def research_case_comparison(tx_id: int | None = None, day: str | None = None,
                                  bank_id: str | None = None, scenario: str | None = None,
-                                 model_id: str | None = None, run_id: str | None = None):
+                                 model_id: str | None = None, run_id: str | None = None,
+                                 status: str | None = None):
         return pick(app.state.research.case_comparison, tx_id=tx_id, day=day, bank_id=bank_id,
-                    scenario=scenario, model_id=model_id, run_id=run_id)
+                    scenario=scenario, model_id=model_id, run_id=run_id, status=status)
 
     # ---- WebSocket ----
     @app.websocket("/ws/replay")
