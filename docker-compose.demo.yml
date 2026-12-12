@@ -1,0 +1,47 @@
+# 발표 시연용 — 기본 Compose 위에 화면(fe)과 실제 서빙 데이터를 얹는다. 쓰는 법: docs/시연.md
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --no-build   (처음 한 번은 build prep fe)
+# 프로젝트 이름이 달라 의견 · 감사 기록 DB가 개발용과 섞이지 않는다.
+name: whiteeye-demo
+
+x-demo: &demo
+  image: whiteeye-be:demo          # 로컬 소스로 새로 빌드. GHCR에서 받은 latest를 덮어쓰지 않는다
+  environment:
+    WHITEEYE_K: ${WHITEEYE_K:-500}
+    WHITEEYE_DATA_DIR: /serve
+    TZ: Asia/Seoul             # 의견 · 보고서 저장 시각을 한국 시간으로
+  volumes:
+    - ${WHITEEYE_SERVE_HOST_DIR:?서빙 폴더를 지정하세요(docs/시연.md)}:/serve:ro
+
+services:
+  # 시연에서는 가짜 데이터를 만들지 않는다. 서빙 파일이 없으면 여기서 멈춘다.
+  prep:
+    <<: *demo
+    command: ["sh", "-c", "test -f /serve/scores.parquet || { echo '서빙 파일이 없습니다: WHITEEYE_SERVE_HOST_DIR 폴더를 확인하세요'; exit 1; }"]
+
+  scorer: *demo
+  audit: *demo
+
+  api:
+    <<: *demo
+    environment:
+      WHITEEYE_K: ${WHITEEYE_K:-500}
+      WHITEEYE_DATA_DIR: /serve
+      TZ: Asia/Seoul             # 의견 · 보고서 저장 시각을 한국 시간으로
+      WHITEEYE_REVIEW_GENERATOR: ${WHITEEYE_REVIEW_GENERATOR:-template}   # 저장본 시연은 stored
+      WHITEEYE_REVIEW_STORE: /rag/review_opinions
+      WHITEEYE_LAWS_PATH: ${WHITEEYE_LAWS_FILE:+/rag/}${WHITEEYE_LAWS_FILE:-}
+    volumes:
+      - ${WHITEEYE_SERVE_HOST_DIR:?서빙 폴더를 지정하세요(docs/시연.md)}:/serve:ro
+      - ${WHITEEYE_RAG_HOST_DIR:-./data/rag}:/rag:ro
+    healthcheck:
+      start_period: 300s     # 실제 데이터(약 48만 건)를 읽고 색인하느라 1~2분 걸린다
+
+  fe:
+    build: ${WHITEEYE_FE_DIR:-../FE}
+    image: whiteeye-fe:demo
+    ports:
+      - "127.0.0.1:${WHITEEYE_FE_PORT:-8080}:80"
+    depends_on:
+      api: {condition: service_healthy}
+      prometheus: {condition: service_healthy}
+    restart: unless-stopped

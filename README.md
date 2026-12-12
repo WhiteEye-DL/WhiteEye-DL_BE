@@ -87,6 +87,8 @@ docker compose down              # 데이터 볼륨을 유지한 채 끄기
 
 `prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. [Task 6c](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/12)의 Compose 기본 구성은 Kafka·scorer·audit·API를 실행하고, Task 6d에 관측 구성이 추가됩니다.
 
+**발표 시연(화면 · 실제 데이터 포함)** 은 [`docs/시연.md`](docs/시연.md)를 따라 실행해요.
+
 **로컬에서 개발할 때**
 
 ```bash
