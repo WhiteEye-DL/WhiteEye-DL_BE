@@ -39,6 +39,8 @@ def test_past_day_review_is_recorded_as_of_that_day(client):  # noqa: F811
         got = client.get(path).json()
         if path.endswith("related"):
             assert got["anchor"]["review"]["opinion"] == "investigate"
+            for key in ("rank", "cluster_id"):              # 순위 · 묶음도 그날 마감 목록 값 (#40 리뷰)
+                assert got["anchor"][key] == want["anchor"][key], key
             got, want = ({k: d[k] for k in ("related", "n_more", "visible_until")} for d in (got, want))
         assert got == want, path
 
