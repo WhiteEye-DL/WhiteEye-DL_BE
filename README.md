@@ -34,7 +34,7 @@ flowchart LR
   ALERTS --> API["FastAPI REST · WebSocket"]
   ALERTS --> AUDIT["audit"] --> LOG[("경보 기록 SQLite")]
   API --> REVIEWS[("담당자 의견 SQLite")]
-  API -. 연동 준비 .-> FE["React 화면 시안"]
+  API --> FE["React 화면"]
 ```
 
 - **오늘 검토 목록**: 그날 거래 중 모델 위험도 상위 K건(기본 500). 모의 규칙은 목록 자리를 차지하지 않고 거래 옆에 표시만 해요. 규칙에 걸렸지만 K 밖인 거래는 「목록 밖 규칙 경보」로 따로 보여요.
@@ -45,7 +45,7 @@ flowchart LR
 
 ## 🔌 API
 
-**FE 연동 기준은 [`docs/API.md` v2.3.1](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. 현재 배포된 FE는 예시 데이터로 동작하며 BE API 연동을 준비 중이에요.
+**FE 연동 기준은 [`docs/API.md` v3.8](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. FE 6개 화면이 이 API에 연결돼 있고, BE가 없으면 화면이 시연 데이터로 돌면서 「시연 데이터」로 표시해요. 실행 중인 서버의 `/docs`(Swagger)에서도 경로와 응답 예시를 볼 수 있어요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -57,7 +57,9 @@ flowchart LR
 | `POST /api/reviews` · `GET /api/reviews?day=` · `GET /api/reviews/{tx_id}/history` | 담당자 의견 저장 · 목록 · 이력 |
 | `GET /api/models` | 모델 카드 |
 | `GET /api/transactions/{tx_id}/case-facts` | 심사 사실 묶음(CaseFacts) |
+| `GET` · `POST /api/transactions/{tx_id}/review-assist` | 분석 의견 초안(템플릿 · 저장본). 검증을 통과한 문장만, 막힌 문장은 위치와 오류 코드만 |
 | `POST /api/reports` · `PUT /api/reports/{id}` · `GET …/versions` | 모의 보고서 초안 · 수정(새 버전) · 버전 목록 |
+| `GET /api/research/runs` · `/metrics` · `/case-comparison` | 연구 결과 파일 읽기 전용(실행 목록 · 지표 · 사례 비교) |
 
 - 담당자 의견: `priority_report`(우선 보고 검토) · `investigate`(추가 조사) · `exclude`(제외). **사유는 꼭 적어야 해요.**
 - 위험 점수는 검토 우선순위용이에요. 확정 판정이 아니에요.
