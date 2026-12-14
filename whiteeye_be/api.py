@@ -178,8 +178,12 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     app.state.observe_lag = observe_lag
 
     def drop_future(rows: list[dict], cut, route: str) -> list[dict]:
-        """응답 직전 마지막 확인 — 보이는 시각 뒤 행은 세고 뺀다 (통과 조건 ②를 운영 중에도)"""
-        ok = [r for r in rows if pd.Timestamp(r["timestamp"]) <= cut]
+        """응답 직전 마지막 확인 — 보이는 시각 뒤 행은 세고 뺀다 (통과 조건 ②를 운영 중에도).
+
+        cut 계산이 틀려도 0으로 나오지 않게, 불러온 날의 다음 날 0시부터는 cut과 따로 본다.
+        """
+        next_day = pd.Timestamp(engine().day) + pd.Timedelta(days=1)
+        ok = [r for r in rows if (ts := pd.Timestamp(r["timestamp"])) <= cut and ts < next_day]
         if len(ok) != len(rows):
             m.future_leak.labels(route=route).inc(len(rows) - len(ok))
         return ok

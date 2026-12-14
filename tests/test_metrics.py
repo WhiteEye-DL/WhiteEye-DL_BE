@@ -1,9 +1,11 @@
 import re
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
 
+from whiteeye_be import api
 from whiteeye_be.api import create_app
 from whiteeye_be.bus import MemoryBus
 from whiteeye_be.config import Settings
@@ -78,6 +80,25 @@ def test_future_leak_counted_and_dropped(client, served, monkeypatch):
     past = tx[(tx["day"] == DAY) & (tx["timestamp"] < "2022-09-09 11:00")].iloc[0]["tx_id"]
     fake = Related(items=[RelatedItem(past, 1, 1, "x", "simple_direct"), RelatedItem(future, 2, 1, "x", "simple_direct")],
                    n_more=0, visible_until=e.cut)
+    monkeypatch.setattr(client.app.state.index, "related", lambda *a, **kw: fake)
+    body = client.get(f"/api/transactions/{anchor}/related").json()
+    assert [x["row"]["tx_id"] for x in body["related"]] == [past]
+    assert value(client, r'whiteeye_future_leak_total\{route="related"\}') == 1
+
+
+def test_future_leak_counted_even_if_cut_is_wrong(client, served, monkeypatch):
+    """보이는 시각(cut) 자체가 다음 날로 틀려도 그날 끝을 넘은 행은 빼고 센다 (#39 리뷰 — 예전에는 0으로 나왔다)"""
+    client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    pump(client)
+    anchor = client.app.state.engine.snapshot()["queue_top"][0]["tx_id"]
+    tx = served.txns
+    past = tx[(tx["day"] == DAY) & (tx["timestamp"] < "2022-09-09 11:00")].iloc[0]["tx_id"]
+    next_day = tx[tx["timestamp"] >= "2022-09-10"].iloc[0]["tx_id"]
+    wrong = pd.Timestamp("2022-09-10 23:00")
+    monkeypatch.setattr(api, "day_end", lambda day: wrong)      # 거래별 보이는 시각을 정하는 쪽도 같이 틀리게
+    monkeypatch.setattr(type(client.app.state.engine), "cut", property(lambda self: wrong))
+    fake = Related(items=[RelatedItem(past, 1, 1, "x", "simple_direct"), RelatedItem(next_day, 2, 1, "x", "simple_direct")],
+                   n_more=0, visible_until=wrong)
     monkeypatch.setattr(client.app.state.index, "related", lambda *a, **kw: fake)
     body = client.get(f"/api/transactions/{anchor}/related").json()
     assert [x["row"]["tx_id"] for x in body["related"]] == [past]
