@@ -26,7 +26,7 @@ from .config import Settings
 from .contracts import load_serving
 from .metrics import ComplianceCollector, Metrics
 from .related import NotVisible, RelatedIndex
-from .replay import ReplayEngine
+from .replay import ReplayEngine, day_end
 from .stream import Publisher, alerts_topic, publish_window, run_receiver, run_scorer, scores_by_id, txn_topic
 from .reports import Conflict, ReportCreate, RoleClash, ReportEdit, ReportStore, draft_from
 from .openapi_docs import annotate
@@ -178,8 +178,12 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     app.state.observe_lag = observe_lag
 
     def drop_future(rows: list[dict], cut, route: str) -> list[dict]:
-        """응답 직전 마지막 확인 — 보이는 시각 뒤 행은 세고 뺀다 (통과 조건 ②를 운영 중에도)"""
-        ok = [r for r in rows if pd.Timestamp(r["timestamp"]) <= cut]
+        """응답 직전 마지막 확인 — 보이는 시각 뒤 행은 세고 뺀다 (통과 조건 ②를 운영 중에도).
+
+        cut 계산이 틀려도 0으로 나오지 않게, 불러온 날의 다음 날 0시부터는 cut과 따로 본다.
+        """
+        next_day = pd.Timestamp(engine().day) + pd.Timedelta(days=1)
+        ok = [r for r in rows if (ts := pd.Timestamp(r["timestamp"])) <= cut and ts < next_day]
         if len(ok) != len(rows):
             m.future_leak.labels(route=route).inc(len(rows) - len(ok))
         return ok
@@ -237,11 +241,23 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             "criteria": [int(c) for c in crit.split(";") if c], "cluster_id": None, "review": None,
         }
 
-    def related_of(tx_id: str, m: int | None = None):
+    def cut_of(tx_id: str) -> pd.Timestamp:
+        """이 거래에서 볼 수 있는 시각. 다음 날을 불러와도 지난 날 거래는 그날 마감 때 본 데까지만 본다."""
+        e, rows = engine(), app.state.txns_by_tx
+        return min(e.cut, day_end(str(rows.loc[tx_id, "day"]))) if tx_id in rows.index else e.cut
+
+    def in_queue(tx_id: str, day: str) -> bool:
+        """그날 목록 안인지. 불러온 날은 재생 중 목록, 지난 날은 빌드 때 정한 마감 목록(서버 마감과 같은 계산)."""
         e = engine()
+        if day == e.day:
+            return tx_id in set(e._queue()["tx_id"])
+        cq = app.state.serving.close_queue
+        return bool(((cq["day"] == day) & (cq["tx_id"] == tx_id)).any())
+
+    def related_of(tx_id: str, m: int | None = None):
         s = settings if m is None else dataclasses.replace(settings, related_limit=m)
         try:
-            return app.state.index.related(tx_id, e.cut, s)
+            return app.state.index.related(tx_id, cut_of(tx_id), s)
         except (KeyError, NotVisible):
             raise HTTPException(404, NOT_FOUND)
 
@@ -312,13 +328,13 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     @app.get("/api/transactions/{tx_id}/related")
     def related(tx_id: str, m: int = Query(10, ge=1, le=30)):
         rel = related_of(tx_id, m)
-        e = engine()
+        e, cut = engine(), cut_of(tx_id)
         rank = None
         q = e._queue()
         hit = q.index[q["tx_id"] == tx_id]
         if len(hit):
             rank = int(q.loc[hit[0], "rank"])
-        anchor = with_reviews([any_row(tx_id, rank)], e.day)[0]
+        anchor = with_reviews([any_row(tx_id, rank)], str(app.state.txns_by_tx.loc[tx_id, "day"]))[0]
         if e.close is not None:
             cl = dict(zip(e.close.queue["tx_id"], e.close.queue["cluster_id"]))
             anchor["cluster_id"] = cl.get(tx_id)
@@ -326,19 +342,19 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             "anchor": anchor,
             "related": [{"row": row, "rank": i.rank, "relation": i.relation, "method": i.method}
                         for i, row in ((i, any_row(i.tx_id, None)) for i in rel.items)
-                        if drop_future([row], e.cut, "related")],
+                        if drop_future([row], cut, "related")],
             "n_more": rel.n_more,
-            "visible_until": e.cut.isoformat(),
+            "visible_until": cut.isoformat(),
         }
 
     def facts_at_cut(tx_id: str) -> dict:
-        e = engine()
+        cut = cut_of(tx_id)
         try:
-            facts = app.state.case_facts.build(tx_id, e.cut)
+            facts = app.state.case_facts.build(tx_id, cut)
         except (KeyError, NotVisible):
             raise HTTPException(404, NOT_FOUND)
         facts["related"] = [r for r in facts["related"]
-                            if drop_future([r["tx"]], e.cut, "case_facts")]
+                            if drop_future([r["tx"]], cut, "case_facts")]
         return facts
 
     @app.get("/api/transactions/{tx_id}/case-facts")
@@ -410,9 +426,9 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         day = str(app.state.txns_by_tx.loc[body.tx_id, "day"])
         seen = e.first_seen.get(body.tx_id)
         rules = [hit["rule_id"] for hit in e._reasons.get(body.tx_id, [])]
-        return app.state.store.add(body, day, [i.tx_id for i in rel.items], e.cut.isoformat(),
+        return app.state.store.add(body, day, [i.tx_id for i in rel.items], cut_of(body.tx_id).isoformat(),
                                    seen.isoformat(timespec="seconds") if seen else None,
-                                   rule_ids=rules, in_queue=body.tx_id in set(e._queue()["tx_id"]))
+                                   rule_ids=rules, in_queue=in_queue(body.tx_id, day))
 
     @app.get("/api/reviews")
     def list_reviews(day: str | None = None):

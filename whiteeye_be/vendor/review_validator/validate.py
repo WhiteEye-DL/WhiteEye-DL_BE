@@ -98,6 +98,9 @@ COUNT_KEY = re.compile(r"(?:^n_|count|depth)")
 BASELINE_RE = re.compile(r"평소|평균보다|이전보다\s?(?:큰|많)|과거보다|예전보다")
 STRONG_SURGE_RE = re.compile(r"급증|급격|폭증|훨씬\s?(?:큰|많)|크게\s?(?:늘|증가|커)")
 BASELINE_AGG = re.compile(r"avg|mean|median|baseline|평균")
+# 기준 ④ 계산값 중 기준선(이전 송금 중앙값 · 평균 · 배수 · 비율) — 이름 규칙으로 본다(BE prior_median_paid ·
+# paid_to_median_ratio, 이름이 prior_median_usd · usd_to_median_ratio 로 바뀌어도 통과). n_prior_sends 같은 건수는 아님.
+BASELINE_CRIT4 = re.compile(r"median|ratio|avg|mean|multiple|baseline")
 NEGATED_CLAIM = re.compile(r"판단할\s?수\s?없|판단\s?불가|알\s?수\s?없|확인할\s?수\s?없|여부")
 # 인용 해석: 인용문 조동사(의무 · 허용 · 금지) ↔ purpose 표현
 QUOTE_MODAL = {"의무": re.compile(r"야\s?한다"), "허용": re.compile(r"수\s?있다"),
@@ -107,6 +110,20 @@ PURPOSE_MODAL = {"의무": re.compile(r"야\s?(?:한다|함|합니다|하는)|�
                  "금지": re.compile(r"금지|서는\s?안\s?(?:됨|된다|됩니다)|아니\s?됨|말아야")}
 LAW_AMOUNT_RE = re.compile(r"\d[\d,]*(?:억|천만|백만|만|천)?원|\d+(?:영업일|일|개월|년|시간)")
 BOUND_WORDS = re.compile(r"이하|이상|초과|미만|이내")
+# "이전 송금이 2건뿐이라 3건 미만" — 판단 불가(met=null) 기준의 이력 최소 건수(D-D3 ④ min_prior_sends)
+UNDETERMINED_MIN_AFTER = re.compile(r"^\s*건\s*미만")
+# 심사 기준 창 길이("직전 24시간 동안") — 기준 정의 상수(window_hours)이고 '시간' 뒤 창 표현 · 앞 기간 표현이 있을 때만.
+# "24시간 전에"(시점 주장) · "24건" 은 허용하지 않는다.
+WINDOW_HOURS = {float(c["thresholds"]["window_hours"]) for c in CRITERIA.values() if "window_hours" in c["thresholds"]}
+WINDOW_UNIT = re.compile(r"^\s*시간")
+WINDOW_AFTER = re.compile(r"^\s*시간\s*(?:안|이내|내(?!내|역)|동안|사이|창)")
+WINDOW_BEFORE = re.compile(r"(?:직전|최근|지난|이전|전)\s*$")
+# "TX1의 24시간 송금처 수"(12/11 이재혁 #10 리뷰 1) — 24시간 바로 뒤가 집계 명사이고, 창이 있는 기준(①②③⑤) 값이 refs 에 있을 때만.
+WINDOW_NOUN = re.compile(r"^\s*시간\s*(?:(?:송금|입금|출금|수취|거래|이체)\s?(?:처|인|액|금액|합계|총액|건수|횟수|계좌)|"
+                         r"(?:받은|보낸|받는|보내는)\s?(?:돈|금액|총액|합계|곳|계좌|건수|횟수))")
+# 창이 아닌 것: 시점 주장("24시간 전에 · 뒤"), 대상 거래 이후 기간("이후 24시간" — 기준 창은 대상 거래 이전)
+WINDOW_POINT = re.compile(r"^\s*시간\s*(?:이전|이후|전|후|뒤)(?:에|의|부터|까지|[\s,.]|$)")
+WINDOW_FUTURE = re.compile(r"(?:다음|이후|향후|앞으로|뒤|후)\s*$")
 JUDGMENT = re.compile(r"의심(된|되|스럽|됨|할\s?만)|가능성이|(으로|로)\s?(보입|보인|보여|판단)|판단(됩|된|합|한다)|"
                       r"권고(합|한다|함|드립)|필요(합니다|하다|함)|보고\s?대상|우선\s?검토|추정(됩|된|합)|위험(이|도가)\s?높")
 STRONG_JUDGMENT = re.compile(r"의심(된|되|스럽|됨)|가능성이\s?(높|크)|(으로|로)\s?판단|보고\s?대상|위험(이|도가)\s?높")
@@ -456,9 +473,20 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         if rel.tx.tx_id in ref_tx:
             for k, (v, *_r) in enumerate(_numbers(rel.relation or "")):
                 allowed_constants[f"relation:{rel.tx.tx_id}#{k}"] = v
+    undetermined_min = [float(CRITERIA[c.id]["thresholds"]["min_prior_sends"]) for c in facts.criteria
+                        if c.met is None and "min_prior_sends" in CRITERIA[c.id]["thresholds"]]
     everything = facts.all_values()
     derived = _derived(vals, facts)
     tx_amounts = {r: v for r, v in everything.items() if r.startswith("tx:") and r.rsplit(".", 1)[1] in TX_AMOUNT_FIELDS}
+    # 거래 ID 바로 뒤 괄호 "TX1(ACH, 2,400달러)" 안의 금액은 그 거래와 짝짓는다. 괄호 안 쉼표에서 절이 잘려
+    # 금액이 옆 거래 ID 와 같은 절이 되던 문제(맞는 문장은 막고, 두 거래 금액을 바꿔 쓴 문장은 통과). 괄호 안에 다른 거래 ID 가 있으면 제외.
+    paren_owner = []
+    for _s, e_, _t, tid in mentions:
+        pm = re.match(r"\s*\(([^()]*)\)", text[e_:]) if tid in txs else None
+        if pm:
+            ps, pe = e_ + pm.start(1), e_ + pm.end(1)
+            if not any(ps <= s2 < pe for s2, *_r in mentions):
+                paren_owner.append((ps, pe, tid))
     nums = _number_spans(body)
     for x, dec, pct, raw, ns, ne in nums:
         after = body[ne:ne + 6]
@@ -471,11 +499,15 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
                        or bool(AGG_WORDS.search(body[max(clause[0], ns - 12):ns])))
         pair_flag = False
 
-        # (1) 거래 ID ↔ 금액 짝: 같은 절에 나온 거래의 금액이어야 한다
-        in_clause = list(dict.fromkeys(tid for s, _e, _t, tid in mentions if clause[0] <= s < clause[1] and tid in txs))
+        # (1) 거래 ID ↔ 금액 짝: 같은 절에 나온 거래의 금액이어야 한다(거래 ID 바로 뒤 괄호 안이면 그 거래)
+        owner = next(((ps, pe, tid) for ps, pe, tid in paren_owner if ps <= ns < pe), None)
+        if owner:
+            in_clause, clause_txt = [owner[2]], body[owner[0]:owner[1]]
+        else:
+            in_clause = list(dict.fromkeys(tid for s, _e, _t, tid in mentions if clause[0] <= s < clause[1] and tid in txs))
         if is_amount and in_clause and not AGG_WORDS.search(clause_txt) and not any(r[:4] in ("agg:", "crit") for r in in_ref):
             cands = in_clause
-            if "각각" in clause_txt:   # "TX1 과 TX2 는 각각 a 와 b" → 순서대로 짝
+            if "각각" in clause_txt and not owner:   # "TX1 과 TX2 는 각각 a 와 b" → 순서대로 짝
                 amts = [n for n in nums if clause[0] <= n[4] < clause[1]
                         and (CURRENCY_AFTER.match(body[n[5]:n[5] + 6]) or any(_matches(n[0], n[1], False, v)
                                                                             for v in tx_amounts.values()))]
@@ -503,6 +535,13 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
 
         if in_ref or any(_matches(x, dec, pct, v) for v in allowed_constants.values()):
             continue
+        before = body[max(0, ns - 6):ns]
+        if (not pct and dec == 0 and x in WINDOW_HOURS
+                and _is_window_phrase(before, body[ne:], x, everything if kind == "check" else vals)
+                and (kind == "check" or not WINDOW_FUTURE.search(before))):
+            continue   # 심사 기준 창 길이(24시간)는 팀 정의 수치
+        if UNDETERMINED_MIN_AFTER.match(body[ne:]) and any(_matches(x, dec, pct, v) for v in undetermined_min):
+            continue   # 판단 불가 기준의 이력 최소 건수("3건 미만")는 팀 정의 수치
         if kind == "check" and any(_matches(x, dec, pct, v) for v in everything.values()):
             continue   # refs 를 붙일 수 없는 문장: 사례 어딘가의 값이면 통과(거래 ↔ 금액 짝은 위에서 확인)
         d_hit = [k for k, v in derived.items() if _matches(x, dec, pct, v)]
@@ -562,17 +601,29 @@ def _check_support_strength(text: str, vals: dict[str, Any], ref_tx: set[str], f
             res.add("WEAK_SUPPORT", where, f"'{m.group(0)}' — 여러 건 주장인데 refs 는 거래 {len(ref_tx)}건"
                     + (f", 건수 값 {[_fmt(v) for v in counts.values()]}" if counts else ""),
                     expected="거래 refs 2건 이상 또는 2 이상인 건수 값(crit · agg)", found=sorted(vals))
-    base_refs = [r for r in vals if r == "crit:4.multiple" or (r.startswith("agg:") and BASELINE_AGG.search(r))]
+    base_refs = [r for r in vals if (r.startswith("crit:4.") and BASELINE_CRIT4.search(r.split(".", 1)[1]))
+                 or (r.startswith("agg:") and BASELINE_AGG.search(r))]
     s, b = STRONG_SURGE_RE.search(text), BASELINE_RE.search(text)
     if (s or b) and not base_refs:
         res.add("WEAK_SUPPORT", where, f"'{(s or b).group(0)}' — 평소(기준선) 대비 주장인데 기준선 refs 가 없음",
-                expected="crit:4.multiple 또는 평균류 agg", found=sorted(vals))
+                expected="crit:4 기준선 값(multiple · 중앙값 · 비율 등) 또는 평균류 agg", found=sorted(vals))
     elif s:
         c4 = facts.criterion(4)
         if c4 is None or not c4.met:
             res.add("WEAK_SUPPORT", where, f"'{s.group(0)}' — 급증 주장인데 기준 ④(금액 급증)가 "
                     + ("판단 불가" if c4 is not None and c4.met is None else "해당하지 않음"),
                     expected="기준 ④ met=true", found=s.group(0))
+
+
+def _is_window_phrase(before: str, after: str, hours: float, refs) -> bool:
+    """숫자 앞뒤 말로 보아 심사 기준 창 길이("직전 24시간 동안")를 쓴 것인가. refs 는 문장이 쓸 수 있는 값 주소."""
+    if not WINDOW_UNIT.match(after) or WINDOW_POINT.match(after):
+        return False
+    if WINDOW_AFTER.match(after) or WINDOW_BEFORE.search(before):
+        return True
+    return bool(WINDOW_NOUN.match(after)) and any(
+        CRITERIA[int(m.group(1))]["thresholds"].get("window_hours") == hours
+        for m in (re.match(r"crit:(\d+)\.", r) for r in refs) if m and int(m.group(1)) in CRITERIA)
 
 
 def _criterion_constants(cid: int) -> dict[str, float]:
@@ -615,7 +666,7 @@ def check_law_citation(c: dict, where: str, res: Result, laws: dict[str, LawChun
                 expected=_closest_span(str(q), ch), found=q)
         return
     if qm.cut_negation:
-        nq, src = norm_quote(str(q)), norm_quote(ch.text)
+        nq, src = qm.text, norm_quote(ch.text)
         i = src.find(nq) + len(nq)
         res.add("CITATION_QUOTE_CUT_NEGATION", where, f"인용문이 원문의 부정어 바로 앞에서 끊김 — 뜻이 뒤집힐 수 있음",
                 expected=nq + src[i:i + 8], found=q)
@@ -680,6 +731,18 @@ def check_citations(cits: list[dict], res: Result, registry: dict[str, KBDoc],
             res.add("VERBATIM_NOT_ALLOWED", where, f"{doc.doc_id} 는 원문 인용 불가(요약 + 링크만)", found=c.get("quote"))
 
 
+def _check_citation_idx(idx: Any, n_citations: int, where: str, res: Result) -> None:
+    """spec §3 `inferences[*].citation_idx`(D-I8, 선택): `citations` 번호(0부터) 정수 배열. 없으면 검사하지 않는다."""
+    if not isinstance(idx, list) or any(isinstance(k, bool) or not isinstance(k, int) for k in idx):
+        res.add("SCHEMA_TYPE", where, "citation_idx 는 정수 배열이어야 함", expected="list[int]", found=idx)
+        return
+    bad = [k for k in idx if not 0 <= k < n_citations]
+    if bad:
+        res.add("CITATION_IDX_OUT_OF_RANGE", where, f"citation_idx {bad} 가 citations 범위(0~{n_citations - 1}) 밖"
+                + (" — citations 가 비어 있음" if n_citations == 0 else ""),
+                expected=list(range(n_citations)), found=bad)
+
+
 def _text_of(x: Any) -> str:
     return str(x.get("text", "")) if isinstance(x, dict) else str(x)
 
@@ -728,6 +791,8 @@ def validate_opinion(op: dict, facts: CaseFacts, registry: dict[str, KBDoc] | No
     for i, s in enumerate(op.get("inferences", [])):
         refs = list(s.get("basis_refs", s.get("refs", []))) if isinstance(s, dict) else []
         check_statement(_text_of(s), refs, facts, f"inferences[{i}]", res, tx_pattern=pat, kind="inference")
+        if isinstance(s, dict) and s.get("citation_idx") is not None:
+            _check_citation_idx(s["citation_idx"], len(op["citations"]), f"inferences[{i}]", res)
     for i, s in enumerate(op["criteria"]):
         where = f"criteria[{i}]"
         try:

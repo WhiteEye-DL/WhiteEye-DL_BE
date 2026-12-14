@@ -29,7 +29,7 @@
 
 - **뜻**: 결과가 틀렸다. 아래 중 하나 이상이 0이 아니다.
   - `whiteeye_reconcile_missing`: 점수 파일상 와야 하는 경보가 watermark까지 안 왔다 (audit가 대조)
-  - `whiteeye_future_leak_total`: API가 응답 직전에 보이는 시각 뒤 행을 걸러 냈다 (통과 조건 ② 위반 시도)
+  - `whiteeye_future_leak_total`: API가 응답 직전에 보이는 시각 뒤 행이나 불러온 날의 다음 날 행을 걸러 냈다 (통과 조건 ② 위반 시도)
   - `whiteeye_close_mismatch`: Kafka로 받은 행으로 만든 확정 목록이 `close_queue.parquet`와 다르다
 - **먼저 볼 패널**: 운영 › 정합성 4칸 → 어느 숫자인지 확인
 - **흔한 원인**

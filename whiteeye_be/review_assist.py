@@ -4,7 +4,7 @@
 - template: CaseFacts 값으로 만든 템플릿 문장(값 주소 refs를 붙임). 항상 쓸 수 있고, 검증 실패 때 대체 문장으로도 쓴다.
 - stored: 하위 에이전트 등이 미리 만든 심사 의견 JSON을 `<폴더>/<case_id>.json`(은행 시야는 `<폴더>/view-070/`)에서 읽는다(이재혁 생성 시험 결과).
 
-검증은 AI 저장소 `feat/review-validator`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
+검증은 AI 저장소 `main`의 검증기(`vendor/review_validator`, 출처 커밋은 그 폴더 SOURCE.md)로 한다.
 법령 조각 파일(`laws.jsonl`, 저장소 밖)을 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)을 원문과 대조한다.
 주지 않으면 조각 ID를 모르는 문서로 보고 막는다 — 그래서 stored 방식은 서버 시작 때 이 파일을 요구한다.
 검증 실패(`severity=error`) 문장은 화면 · 보고서에 내보내지 않고, 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾼다.
@@ -68,9 +68,7 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
     if cid == 4:
         if v["usd_to_median_ratio"] is None:
             return ("이전 송금의 USD 중앙값은 0달러입니다.", ["crit:4.prior_median_usd"])
-        # 검증기(AI main 2dfc77b)는 '급증'이 든 문장에 crit:4.multiple · 평균류 agg만 기준선 근거로 받는다.
-        # BE 값 이름(usd_to_median_ratio)은 아직 못 알아봐서, 이름이 맞춰질 때까지 '급증' 없이 쓴다.
-        return (f"④ 큰 금액 송금: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
+        return (f"④ 금액 급증: 이번 송금액이 이전 송금 {v['n_prior_sends']}건 중앙값의 "
                 f"{v['usd_to_median_ratio']:.1f}배입니다.",
                 ["crit:4.n_prior_sends", "crit:4.usd_to_median_ratio"])
     if cid == 5:
