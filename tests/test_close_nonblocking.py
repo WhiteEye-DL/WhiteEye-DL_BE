@@ -2,11 +2,13 @@
 import threading
 import time
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from whiteeye_be import replay
 from whiteeye_be.api import create_app
+from whiteeye_be.build import build
 from whiteeye_be.bus import MemoryBus
 from whiteeye_be.config import Settings
 
@@ -76,3 +78,40 @@ def test_reload_while_closing_drops_old_close(client, slow_close):
         time.sleep(0.05)
     assert st["processed"] > 0                              # 받기 작업이 살아 있어 새 재생을 이어서 받는다
     assert st["closed"] is False and st["t"] == "2022-09-09T01:00:00"
+
+
+def test_next_day_midnight_hidden_while_closing(fake_inputs, served, tmp_path, slow_close):
+    """마감을 계산하는 동안 다음 날 00:00 거래가 근거 · 거래 사실 · 저장한 의견에 들어가지 않는다"""
+    raw = fake_inputs.raw.sort_values("timestamp", kind="mergesort").reset_index(drop=True)
+    midnight = pd.Timestamp(DAY) + pd.Timedelta(days=1)
+    last = served.scores[served.scores["day"] == DAY].sort_values("timestamp").iloc[-1]   # 서빙 점수가 있는 그날 마지막 거래
+    i = raw.index[raw["timestamp"] >= midnight][0]          # 다음 날 첫 거래를 같은 계좌가 00:00 정각에 보낸 것으로
+    raw.loc[i, ["timestamp", "sender", "amount_paid", "amount_received"]] = [midnight, last["sender"], 1e6, 1e6]
+    tx, next_tx = last["tx_id"], raw.loc[i, "tx_id"]
+    s = Settings(k=K, data_dir=tmp_path, db_path=tmp_path / "reviews.sqlite", tick_seconds=0.05, scorer_in_app=True)
+    build(raw, fake_inputs.scores, fake_inputs.rule_hits, s, tmp_path, model_cards=[fake_inputs.model_card])
+
+    started, release = slow_close
+    end = replay.day_end(DAY).isoformat()
+    with TestClient(create_app(s, bus=MemoryBus())) as c:
+        start_closing(c, started)
+        try:
+            related = c.get(f"/api/transactions/{tx}/related").json()
+            facts = c.get(f"/api/transactions/{tx}/case-facts").json()
+            saved = c.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "마감 중 저장"})
+            hidden = c.get(f"/api/transactions/{next_tx}/related").status_code
+            closed = c.get("/api/replay/state").json()["closed"]
+        finally:
+            release.set()
+        assert closed is False                              # 위 요청은 모두 마감 계산 중에 답한 것
+        assert next_tx not in [r["row"]["tx_id"] for r in related["related"]]
+        assert related["visible_until"] == end
+        assert next_tx not in [r["tx"]["tx_id"] for r in facts["related"]]
+        assert facts["as_of"] == f"{DAY}T23:59:59"                 # CaseFacts 시각은 초까지
+        assert saved.status_code == 201, saved.text
+        assert saved.json()["visible_until"] == end and next_tx not in saved.json()["related_tx_ids"]
+        assert hidden == 404
+        assert wait_closed(c)
+        after = c.get(f"/api/transactions/{tx}/related").json()
+        assert [after[k] for k in ("related", "n_more", "visible_until")] == \
+            [related[k] for k in ("related", "n_more", "visible_until")]    # 마감 전후 근거가 같다
