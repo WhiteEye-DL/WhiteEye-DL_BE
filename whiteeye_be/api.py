@@ -329,15 +329,24 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     def related(tx_id: str, m: int = Query(10, ge=1, le=30)):
         rel = related_of(tx_id, m)
         e, cut = engine(), cut_of(tx_id)
-        rank = None
-        q = e._queue()
-        hit = q.index[q["tx_id"] == tx_id]
-        if len(hit):
-            rank = int(q.loc[hit[0], "rank"])
-        anchor = with_reviews([any_row(tx_id, rank)], str(app.state.txns_by_tx.loc[tx_id, "day"]))[0]
-        if e.close is not None:
-            cl = dict(zip(e.close.queue["tx_id"], e.close.queue["cluster_id"]))
-            anchor["cluster_id"] = cl.get(tx_id)
+        day = str(app.state.txns_by_tx.loc[tx_id, "day"])
+        rank, cluster = None, None
+        if day == e.day:
+            q = e._queue()
+            hit = q.index[q["tx_id"] == tx_id]
+            if len(hit):
+                rank = int(q.loc[hit[0], "rank"])
+            if e.close is not None:
+                cluster = dict(zip(e.close.queue["tx_id"], e.close.queue["cluster_id"])).get(tx_id)
+        else:  # 지난 날 거래는 빌드 때 정한 그날 마감 목록의 순위 · 묶음(#40 리뷰)
+            cq = app.state.serving.close_queue
+            hit = cq[(cq["day"] == day) & (cq["tx_id"] == tx_id)]
+            if len(hit):
+                rank = int(hit.iloc[0]["rank"])
+                cluster = hit.iloc[0]["cluster_id"]
+        anchor = with_reviews([any_row(tx_id, rank)], day)[0]
+        if cluster is not None and not pd.isna(cluster):
+            anchor["cluster_id"] = cluster
         return {
             "anchor": anchor,
             "related": [{"row": row, "rank": i.rank, "relation": i.relation, "method": i.method}
