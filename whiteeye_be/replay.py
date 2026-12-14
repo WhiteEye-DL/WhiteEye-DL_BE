@@ -136,10 +136,14 @@ class ReplayEngine:
 
     @property
     def cut(self) -> pd.Timestamp:
-        """화면 · 근거에 쓸 수 있는 마지막 시각 = min(t, watermark). 마감 후엔 그날 끝."""
+        """화면 · 근거에 쓸 수 있는 마지막 시각 = min(t, watermark). 마감 후엔 그날 끝.
+
+        t가 24:00에 닿고 마감 계산이 끝나기 전에도 그날 끝을 넘지 않는다(다음 날 00:00 거래를 안 보이게).
+        """
+        end = day_end(self.day)
         if self.close is not None:
-            return day_end(self.day)
-        return min(self.t, self.watermark)
+            return end
+        return min(self.t, self.watermark, end)
 
     def lag_seconds(self, now: float | None = None) -> float:
         """처리 지연(실제 초) = 아직 mark가 안 돌아온 가장 오래된 창을 보낸 뒤 흐른 시간. 다 돌아왔으면 0.

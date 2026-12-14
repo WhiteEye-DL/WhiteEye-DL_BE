@@ -119,7 +119,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 - `method`: `simple_direct`(직접 연결) · `simple_hop`(2단계) · `learned`(연구 3 모델). 화면과 발표에 어떤 방식인지 표시합니다.
 - 범위: 기준 거래의 보내는 · 받는 계좌에서 2단계 이웃, 기준 시각 ±24시간. **보이는 시각(`visible_until`)으로 먼저 자른 뒤** 상위 M건(기본 10). 넘치는 건수는 `n_more`.
-- `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 24:00.
+- `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 끝(23:59:59.999999). 24:00에 닿아 마감을 계산하는 동안에도 그날 끝을 넘지 않아 다음 날 00:00 거래는 보이지 않습니다.
 
 ### CaseFacts — 심사 사실 요약 (RAG 입력)
 
