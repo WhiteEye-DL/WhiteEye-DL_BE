@@ -245,6 +245,23 @@ def test_D2_rank_is_renumbered_inside_the_view(bank):
     assert got["rank_in_day"].tolist() == list(range(1, len(expect) + 1))
 
 
+@pytest.mark.parametrize("card_view, view_bank", [(VIEW, None), (None, VIEW), ("012", VIEW)])
+def test_D2b_build_stops_when_model_card_is_for_another_view(tmp_path, card_view, view_bank):
+    """--view-bank를 빠뜨리면 070 모델 점수로 전체 시야 화면이 만들어진다. 카드와 다르면 멈추고 파일을 남기지 않는다."""
+    raw, out = raw_all(), tmp_path / "o"
+    with pytest.raises(ValueError, match="view_bank"):
+        build(raw, scores_for(raw), NO_RULES, S, out, [{"model_run_id": "m", "view_bank": card_view}], view_bank=view_bank)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("card, view_bank", [({"view_bank": VIEW}, VIEW), ({"view_bank": None}, None), ({}, VIEW), ({}, None)])
+def test_D2c_matching_or_unmarked_card_builds(tmp_path, card, view_bank):
+    """시야를 적지 않은 예전 카드는 비교할 값이 없어 그대로 빌드한다."""
+    raw = raw_all()
+    build(raw, scores_for(raw), NO_RULES, S, tmp_path / "o", [{"model_run_id": "m", **card}], view_bank=view_bank)
+    assert load_serving(tmp_path / "o").view_bank == view_bank
+
+
 def test_D3_usd_rates_come_from_all_rows_when_amount_usd_is_missing(tmp_path):
     """070은 통화가 다른 거래가 없다. 환율은 거르기 전 전체 거래로 정해야 환산이 멈추지 않는다."""
     raw = raw_all().drop(columns="amount_usd")

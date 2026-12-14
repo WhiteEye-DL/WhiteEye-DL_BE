@@ -76,8 +76,11 @@ def norm_quote(s: str) -> str:
 
 
 # 인용이 이 말 바로 앞에서 끊기면 뜻이 뒤집힌다(조사 · 연결 어미 한 토막은 건너뛰고 본다).
-# 예) 원문 "누설하여서는 아니 된다" 를 "누설하여서는" 까지만 인용, "알려서는 아니 된다" 를 "알려서" 까지만 인용.
-_NEG_AFTER = re.compile(r"^(?:는|은|도|서는|서도|지|게|하지|하지는|지는)?(?:아니|않|못|없|말아야|말것)")
+# 예) 원문 "누설하여서는 아니 된다" 를 "누설하여서는" · "누설" 까지만 인용, "알려서는 아니 된다" 를 "알려서" 까지만 인용,
+#     "사용할 수 없다" 를 "사용" 까지만 인용(12/10 이재혁 #6 리뷰: `하여서는` · `할수` 앞 절단 누락),
+#     "수리되지 아니한" · "식별될 수 없도록" · "받을 수 없다" 를 어간까지만 인용(12/11 #10 리뷰: `되지` · `될수` · `을수`).
+_NEG_AFTER = re.compile(r"^(?:는|은|도|서는|서도|지|게|하지|하지는|지는|하여서는|하여서도|해서는|할수|되지|될수|을수)?"
+                        r"(?:아니|않|못|없|말아야|말것)")
 _NUM_HEAD = "0123456789천백만억조"
 
 
@@ -86,10 +89,23 @@ class QuoteMatch:
     found: bool                 # 원문의 연속 구간인가(공백 · 문장부호 표기 차이 허용)
     cut_negation: bool = False  # 모든 출현 위치에서 바로 뒤가 부정어(아니 · 않 · 못 · 없)
     cut_number: bool = False    # 모든 출현 위치에서 숫자 표현 중간에서 시작하거나 끝남(예: "3천만원" → "천만원")
+    text: str = ""              # 원문과 대조한 인용문(norm_quote, 바깥 따옴표 한 쌍을 뗐으면 뗀 것)
+
+
+_WRAP_QUOTES = "\"'"
+
+
+def _unwrap(q: str) -> str:
+    """인용문 전체를 감싼 따옴표 한 쌍(norm_quote 뒤라 \" 또는 ')만 뗀다. 안쪽 글자는 그대로."""
+    if len(q) >= 3 and q[0] in _WRAP_QUOTES and q[-1] == q[0]:
+        return q[1:-1]
+    return q
 
 
 def match_quote(quote: str, chunk: LawChunk) -> QuoteMatch:
     q, src = norm_quote(quote), norm_quote(chunk.text)
+    if q and q not in src:
+        q = _unwrap(q)            # “…” 처럼 인용문 전체를 따옴표로 감싼 경우(12/10 이재혁 #6 리뷰 4)
     if not q or q not in src:
         return QuoteMatch(False)
     neg, num, n = True, True, 0
@@ -101,7 +117,7 @@ def match_quote(quote: str, chunk: LawChunk) -> QuoteMatch:
         num = num and bool((before.isdigit() and q[0] in _NUM_HEAD)
                            or (q[-1].isdigit() and after[:1] != "" and after[0] in _NUM_HEAD + ","))
         i = src.find(q, i + 1)
-    return QuoteMatch(True, cut_negation=neg and n > 0, cut_number=num and n > 0)
+    return QuoteMatch(True, cut_negation=neg and n > 0, cut_number=num and n > 0, text=q)
 
 
 def quote_in_chunk(quote: str, chunk: LawChunk) -> bool:

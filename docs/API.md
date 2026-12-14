@@ -1,4 +1,4 @@
-# API 계약 v3.7 (2026-12-12)
+# API 계약 v3.8 (2026-12-14)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -119,13 +119,13 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 
 - `method`: `simple_direct`(직접 연결) · `simple_hop`(2단계) · `learned`(연구 3 모델). 화면과 발표에 어떤 방식인지 표시합니다.
 - 범위: 기준 거래의 보내는 · 받는 계좌에서 2단계 이웃, 기준 시각 ±24시간. **보이는 시각(`visible_until`)으로 먼저 자른 뒤** 상위 M건(기본 10). 넘치는 건수는 `n_more`.
-- `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 끝(23:59:59.999999). 24:00에 닿아 마감을 계산하는 동안에도 그날 끝을 넘지 않아 다음 날 00:00 거래는 보이지 않습니다.
+- `visible_until`은 서버가 정합니다: 재생 중 min(t, processed_until), 마감 후 그날 끝(23:59:59.999999). 24:00에 닿아 마감을 계산하는 동안에도 그날 끝을 넘지 않아 다음 날 00:00 거래는 보이지 않습니다. 다음 날을 불러온 뒤에 지난 날 거래를 열면 **그 거래 날의 끝**입니다(관련 거래 · CaseFacts · 저장하는 의견이 모두 그날 마감 때와 같음).
 
 ### CaseFacts — 심사 사실 요약 (RAG 입력)
 
 형식은 공통 연동 명세 §2와 `schemas/case_facts.schema.json`을 따릅니다([예시](mock/case_facts.json)). 숫자는 모두 서버가 계산하고, LLM은 계산하지 않습니다.
 
-- `as_of`는 지금 `visible_until`입니다. 이 시각 뒤 거래는 `related` · 근거 · 집계 어디에도 넣지 않습니다.
+- `as_of`는 그 거래의 `visible_until`입니다. 이 시각 뒤 거래는 `related` · 근거 · 집계 어디에도 넣지 않습니다.
 - `criteria`: 서빙 파일의 심사 기준 ①~⑤와 같은 판정(`criteria_version: "be-v3-c1to5"`). 기준마다 계산값(`values`)과 근거 거래(`evidence_tx_ids`)를 붙입니다. 근거 거래는 기준마다 **최대 50건**(이번 거래에 가까운 것)이고, 넘치면 `unknowns`에 원래 건수를 적습니다(판정 값은 전체로 계산). 은행 시야면 템플릿 의견의 계좌 건수 문장에 「이 은행에서 보이는 거래로」를 붙입니다. 경계 조건(2026-12-10 합의):
   - 24시간 창은 `[tx_time − 24h, tx_time이 든 분의 시작)` — 같은 분 거래는 앞뒤를 알 수 없어 뺍니다(③ 연쇄 · ④ 이력도 같음)
   - ② 입금 후 송금: `{recv_usd_24h, amount_usd, recv_ratio}` — USD 환산값으로 비교
@@ -160,7 +160,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 ```
 
 - 생성 방식(`WHITEEYE_REVIEW_GENERATOR`): `template`(기본, CaseFacts 값으로 만든 문장 + 값 주소) · `stored`(전체 시야는 `WHITEEYE_REVIEW_STORE/<case_id>.json`, 은행 시야(`view_bank: "070"`)는 `WHITEEYE_REVIEW_STORE/view-070/<case_id>.json` — 전체 시야로 만든 저장본이 은행 화면 · 보고서에 나오지 않게 나눔, 하위 에이전트 생성 결과). 유료 LLM API는 부르지 않습니다.
-- 검증기는 AI 저장소 `feat/review-validator` 사본(`whiteeye_be/vendor/review_validator`, 출처 커밋은 SOURCE.md)입니다.
+- 검증기는 AI 저장소 `main` 사본(`whiteeye_be/vendor/review_validator`, 출처 커밋은 SOURCE.md)입니다.
 - 법령 인용 검증(`WHITEEYE_LAWS_PATH`): 법령 조각 파일 `laws.jsonl`(가공 데이터, 저장소 밖 · 팀 드라이브) 경로를 주면 국내 법령 인용(`FTRA_Act-제4조-1` 같은 조각 ID)의 조 · 인용문을 원문과 대조합니다. 주지 않으면 조각 ID를 모르는 문서(`CITATION_UNKNOWN_DOC`)로 보고 숨깁니다. 그래서 `stored`는 이 경로가 없거나 파일이 없으면 **서버가 시작하지 않습니다**. `template`은 인용이 없어 없어도 됩니다.
 - `kb_version`: 검증에 쓴 법령 조각 버전(`laws-<SHA-256 앞 12자리>`, 생성 쪽 `generator.kb_version`과 같은 값). 법령 파일 없이 검증했으면 `null`. 보고서 `5_suspicion_basis.ai_generator.kb_version`에도 남깁니다.
 - `status`: `ready`(오류 없음, 경고만 있을 수 있음) · `blocked`(오류 문장이 있음 — `ai_assist`에서 빼고 `sentences`에 이유 코드를 남김. 사실 문장이 전부 실패하면 템플릿 사실 문장으로 바꾸고 `facts_replaced_by_template: true`) · `failed`(형식 · 권고 값 오류, `ai_assist: null`). 화면: `blocked`면 실패 문장 숨김 + 경고, `failed`면 재시도 버튼.
@@ -257,4 +257,5 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v3.4 | 2026-12-12 | 이성진 | 연구 결과 읽기 전용 `GET /api/research/runs` · `metrics` · `case-comparison` 추가(INTERFACE §7-3, `WHITEEYE_RESEARCH_DIR`). 잘못된 결과 파일은 시작 때 막음. Swagger(`/docs`) 분류 · 설명 · 응답 예시와 `docs/openapi.json`(이미지에 `docs/mock` 포함, 없어도 앱은 뜸). `metrics` · `case-comparison`에도 `status` 조건. compose `api`에 결과 폴더 읽기 전용 연결. 기존 경로 · 키 변화 없음 |
 | v3.5 | 2026-12-12 | 이성진 | #30 남은 일: CaseFacts 근거 거래 기준마다 최대 50건(넘치면 `unknowns`에 원래 건수) · 은행 시야 템플릿 계좌 건수 문장에 「이 은행에서 보이는 거래로」 · `stored` 은행 시야 저장본은 `view-070/` 폴더에서만 읽음 · 심사 의견을 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 보고서에 씀(양대천 #32 리뷰, 예전 행은 전체 시야). 경로 · 키 변화 없음 |
 | v3.6 | 2026-12-12 | 이성진 | 모의 보고서를 시야(`view_bank`)와 함께 저장하고 같은 시야끼리만 조회 · 생성 · 수정 · 버전 조회(#32 남은 일, 예전 행은 전체 시야). **은행 시야 `report_id`는 `R-view-070-<case_id>`**, 전체 시야 ID는 그대로. 경로 · 키 변화 없음 |
-| **v3.7** | 2026-12-12 | 이성진 | 담당자 의견과 마감 기록을 시야(`view_bank`)와 함께 저장 — 검토 목록의 `review` · 의견 목록 · 이력 · 보고서 1판 · 준법감시 지표가 지금 시야 것만 씀(#33 남은 일, 예전 행은 전체 시야). 전체 시야 의견만 있는 거래는 070에서 의견을 새로 남겨야 보고서를 만들 수 있음. 경로 · 키 변화 없음 |
+| v3.7 | 2026-12-12 | 이성진 | 담당자 의견과 마감 기록을 시야(`view_bank`)와 함께 저장 — 검토 목록의 `review` · 의견 목록 · 이력 · 보고서 1판 · 준법감시 지표가 지금 시야 것만 씀(#33 남은 일, 예전 행은 전체 시야). 전체 시야 의견만 있는 거래는 070에서 의견을 새로 남겨야 보고서를 만들 수 있음. 경로 · 키 변화 없음 |
+| **v3.8** | 2026-12-14 | 이성진 | 다음 날을 불러온 뒤 지난 날 거래를 열거나 의견을 저장하면 `visible_until` · `as_of`가 그 거래 날의 끝(#38 리뷰). 검증기를 AI `main`(b8f64cf)으로 갱신, 템플릿 ④ 문장 이름을 「금액 급증」으로 되돌림. 경로 · 키 변화 없음 |

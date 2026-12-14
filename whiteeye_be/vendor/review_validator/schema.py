@@ -22,13 +22,15 @@ TX_AMOUNT_FIELDS = ("amount_paid", "amount_received", "amount_usd")
 FORBIDDEN_KEYS = {"true_label", "is_laundering", "split", "pattern_id", "group_id", "pattern_type"}
 
 # 심사 기준 정의 — 수치는 팀이 정한 조건이며 법령 · 감독 기준이 아니다.
-# ①~④ 는 BE whiteeye_be/criteria.py (12/9) 구현값, ⑤ 는 이재혁 제안(12/9 #04, 합의 전).
+# ①~④ 는 BE whiteeye_be/criteria.py (12/9) 구현값, ⑤ 는 D-D2 확정(12/10, spec INTERFACE §6).
+# D-D3 확정: ④ 이전 송금 3건 미만이면 met=null(판단 불가) → min_prior_sends. ④ 비교 통화(USD · 보낸 통화)는
+# 팀 논의 중이라 검증기는 BE 가 준 met · values 를 그대로 쓰고 통화 규칙을 두지 않는다.
 CRITERIA: dict[int, dict[str, Any]] = {
     1: {"name": "분산 송금", "status": "BE 구현", "thresholds": {"window_hours": 24, "min_receivers": 3}},
     2: {"name": "입금 후 송금", "status": "BE 구현", "thresholds": {"window_hours": 24, "min_ratio": 0.5}},
     3: {"name": "연쇄 이동", "status": "BE 구현", "thresholds": {"window_hours": 24, "min_depth": 3}},
-    4: {"name": "금액 급증", "status": "BE 구현", "thresholds": {"multiple": 5}},
-    5: {"name": "여러 계좌에서 모임", "status": "제안(합의 전)", "thresholds": {"window_hours": 24, "min_senders": 3}},
+    4: {"name": "금액 급증", "status": "BE 구현", "thresholds": {"multiple": 5, "min_prior_sends": 3}},
+    5: {"name": "여러 계좌에서 모임", "status": "확정(D-D2)", "thresholds": {"window_hours": 24, "min_senders": 3}},
 }
 
 OPINION_LABELS = ("추가 검토 권고", "우선 검토 권고", "판단 보류", "특이사항 없음")   # 옛 형식 `opinion`

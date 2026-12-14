@@ -72,6 +72,15 @@ def _check_view(raw: pd.DataFrame, view_bank) -> None:
             raise ValueError(f"{c}는 원본 문자열이어야 합니다(정수로 바꾸면 012와 0012가 합쳐짐).")
 
 
+def _check_cards(model_cards, view_bank: str | None) -> None:
+    """카드에 적힌 시야와 빌드 시야가 다르면 멈춘다. `--view-bank`를 빠뜨리면 070 점수로 전체 시야 화면이 나온다.
+    시야를 적지 않은 예전 카드는 비교할 값이 없어 넘어간다."""
+    for card in model_cards:
+        if "view_bank" in card and card["view_bank"] != view_bank:
+            raise ValueError(f"모델 카드({card.get('model_run_id')})의 view_bank {card['view_bank']!r}와 "
+                             f"빌드 시야 {view_bank!r}가 다릅니다. --view-bank를 확인하세요.")
+
+
 def _rerank_in_view(sc: pd.DataFrame, visible: pd.Series) -> pd.DataFrame:
     """그 은행 거래의 점수만 남기고, 날짜마다 원래 순위 순서대로 1부터 다시 매긴다."""
     sc = sc[sc["tx_id"].isin(set(visible))].sort_values(["day", "rank_in_day"], kind="mergesort").copy()
@@ -82,6 +91,8 @@ def _rerank_in_view(sc: pd.DataFrame, visible: pd.Series) -> pd.DataFrame:
 def build(raw: pd.DataFrame, scores: pd.DataFrame, rule_hits: pd.DataFrame, settings: Settings,
           out_dir: Path, model_cards=(), view_bank: str | None = None) -> None:
     out_dir = Path(out_dir)
+    model_cards = list(model_cards)
+    _check_cards(model_cards, view_bank)
     if view_bank is not None:
         _check_view(raw, view_bank)
     out_dir.mkdir(parents=True, exist_ok=True)
