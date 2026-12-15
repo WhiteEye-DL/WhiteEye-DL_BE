@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -38,8 +38,10 @@ from .review_assist import AssistStore, assist, law_kb_for, make_generator, publ
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
-READ_ONLY = "읽기 전용 시연 서버입니다 — 재생 조작과 의견 · 보고서 저장은 할 수 없어요"
+REPLAY_PRESENTER_ONLY = "공개 체험 서버에서는 재생을 발표자만 조작해요 — 의견 · 보고서는 내 브라우저에만 저장돼요"
+NEED_VISITOR = "공개 체험 서버에서는 방문자 ID(X-WhiteEye-Visitor)가 있어야 저장할 수 있어요"
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+VISITOR_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")   # 화면이 브라우저마다 만드는 임의 ID(UUID)
 
 
 class LoadIn(BaseModel):
@@ -112,18 +114,28 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
                 return getattr(route, "path", "unmatched")
         return "unmatched"
 
-    if settings.read_only:
-        def is_admin(request: Request) -> bool:
-            sent = request.headers.get("x-whiteeye-admin-token", "")
-            return bool(settings.admin_token and sent and secrets.compare_digest(sent, settings.admin_token))
+    def is_admin(request: Request) -> bool:
+        sent = request.headers.get("x-whiteeye-admin-token", "")
+        return bool(settings.admin_token and sent and secrets.compare_digest(sent, settings.admin_token))
 
+    def visitor(request: Request) -> str | None:
+        """공개 체험 모드에서 이 요청의 청중 공간. 발표자 · 평소 모드 · ID 없음은 None(발표자 공간)."""
+        if not settings.public_demo or is_admin(request):
+            return None
+        sent = request.headers.get("x-whiteeye-visitor", "")
+        return sent if VISITOR_ID.fullmatch(sent) else None
+
+    if settings.public_demo:
         # CORS 미들웨어보다 먼저 추가 = 그 안쪽 — 403에도 CORS 헤더가 붙어 화면이 안내 문구를 읽는다
         @app.middleware("http")
-        async def refuse_writes(request: Request, call_next):
-            if (request.method in WRITE_METHODS and request.url.path.startswith("/api/")
-                    and not is_admin(request)):
-                app.state.metrics.write_refused.labels(route=route_path(request.scope)).inc()
-                return JSONResponse({"detail": READ_ONLY}, status_code=403)
+        async def guard_writes(request: Request, call_next):
+            path = request.url.path
+            if request.method in WRITE_METHODS and path.startswith("/api/") and not is_admin(request):
+                refuse = (REPLAY_PRESENTER_ONLY if path.startswith("/api/replay/")
+                          else NEED_VISITOR if visitor(request) is None else None)
+                if refuse:
+                    app.state.metrics.write_refused.labels(route=route_path(request.scope)).inc()
+                    return JSONResponse({"detail": refuse}, status_code=403)
             return await call_next(request)
 
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -219,21 +231,22 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     def engine() -> ReplayEngine:
         return app.state.engine
 
-    def with_reviews(rows: list[dict], day: str) -> list[dict]:
-        latest = app.state.store.latest(day)
+    def with_reviews(rows: list[dict], day: str, who: str | None = None) -> list[dict]:
+        latest = app.state.store.latest(day, who)
         for r in rows:
             rv = latest.get(r["tx_id"])
             r["review"] = {"opinion": rv["opinion"], "created_at": rv["created_at"]} if rv else None
         return rows
 
-    def snapshot() -> dict:
+    def snapshot(who: str | None = None) -> dict:
+        """재생 상태. 실시간 방송(WebSocket)은 모두가 같이 보므로 발표자 공간(None)의 의견 표시를 쓴다."""
         e = engine()
         s = e.snapshot()
         cut = e.cut
         s["queue_top"] = drop_future(s["queue_top"], cut, "snapshot")
         s["rule_outside_recent"] = drop_future(s["rule_outside_recent"], cut, "snapshot")
-        with_reviews(s["queue_top"], e.day)
-        with_reviews(s["rule_outside_recent"], e.day)
+        with_reviews(s["queue_top"], e.day, who)
+        with_reviews(s["rule_outside_recent"], e.day, who)
         return s
 
     async def publish_pending() -> None:
@@ -337,23 +350,23 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         return snapshot()
 
     @app.get("/api/replay/state")
-    def state():
-        return snapshot()
+    def state(who: str | None = Depends(visitor)):
+        return snapshot(who)
 
     @app.get("/api/days/{day}/queue")
-    def queue(day: str):
+    def queue(day: str, who: str | None = Depends(visitor)):
         e = require_closed(day)
         rows = [e.row(r, True) for r in e.close.queue.itertuples(index=False)]
-        return {**list_meta(e), "items": with_reviews(rows, day)}
+        return {**list_meta(e), "items": with_reviews(rows, day, who)}
 
     @app.get("/api/days/{day}/rule-outside")
-    def outside(day: str):
+    def outside(day: str, who: str | None = Depends(visitor)):
         e = require_closed(day)
         rows = [e.row(r, False) for r in e.close.rule_outside.itertuples(index=False)]
-        return {**list_meta(e), "items": with_reviews(rows, day)}
+        return {**list_meta(e), "items": with_reviews(rows, day, who)}
 
     @app.get("/api/transactions/{tx_id}/related")
-    def related(tx_id: str, m: int = Query(10, ge=1, le=30)):
+    def related(tx_id: str, m: int = Query(10, ge=1, le=30), who: str | None = Depends(visitor)):
         rel = related_of(tx_id, m)
         e, cut = engine(), cut_of(tx_id)
         day = str(app.state.txns_by_tx.loc[tx_id, "day"])
@@ -371,7 +384,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             if len(hit):
                 rank = int(hit.iloc[0]["rank"])
                 cluster = hit.iloc[0]["cluster_id"]
-        anchor = with_reviews([any_row(tx_id, rank)], day)[0]
+        anchor = with_reviews([any_row(tx_id, rank)], day, who)[0]
         if cluster is not None and not pd.isna(cluster):
             anchor["cluster_id"] = cluster
         return {
@@ -416,23 +429,23 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
 
     # ---- 모의 보고서 (공통 연동 명세 §4) ----
     @app.post("/api/reports", status_code=201)
-    def create_report(body: ReportCreate):
+    def create_report(body: ReportCreate, who: str | None = Depends(visitor)):
         facts = facts_at_cut(body.tx_id)
-        history = app.state.store.history(body.tx_id)
+        history = app.state.store.history(body.tx_id, who)
         if not history:
             raise HTTPException(409, "담당자 의견을 먼저 저장해 주세요")
         latest_assist = app.state.assists.latest(body.tx_id, facts["view_bank"])
         draft = draft_from(facts, history[-1], datetime.now().isoformat(timespec="seconds"),
-                           assist=public_assist(latest_assist) if latest_assist is not None else None)
+                           assist=public_assist(latest_assist) if latest_assist is not None else None, visitor=who)
         try:
-            return app.state.reports.create(draft, facts["view_bank"])
+            return app.state.reports.create(draft, facts["view_bank"], who)
         except Conflict as err:
             raise HTTPException(409, str(err))
 
     @app.put("/api/reports/{report_id}")
-    def edit_report(report_id: str, body: ReportEdit):
+    def edit_report(report_id: str, body: ReportEdit, who: str | None = Depends(visitor)):
         try:
-            out = app.state.reports.edit(report_id, body, app.state.serving.view_bank)
+            out = app.state.reports.edit(report_id, body, app.state.serving.view_bank, who)
         except Conflict as err:
             raise HTTPException(409, str(err))
         except RoleClash as err:
@@ -442,21 +455,21 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         return out
 
     @app.get("/api/reports/{report_id}/versions")
-    def report_versions(report_id: str):
-        out = app.state.reports.versions(report_id, app.state.serving.view_bank)
+    def report_versions(report_id: str, who: str | None = Depends(visitor)):
+        out = app.state.reports.versions(report_id, app.state.serving.view_bank, who)
         if not out:
             raise HTTPException(404, "보고서를 찾을 수 없습니다")
         return out
 
     @app.get("/api/transactions/{tx_id}/report")
-    def report_of(tx_id: str):
-        out = app.state.reports.latest_for_tx(tx_id, app.state.serving.view_bank)
+    def report_of(tx_id: str, who: str | None = Depends(visitor)):
+        out = app.state.reports.latest_for_tx(tx_id, app.state.serving.view_bank, who)
         if out is None:
             raise HTTPException(404, "이 거래의 보고서가 없습니다")
         return out
 
     @app.post("/api/reviews", status_code=201)
-    def add_review(body: ReviewIn):
+    def add_review(body: ReviewIn, who: str | None = Depends(visitor)):
         e = engine()
         rel = related_of(body.tx_id)
         day = str(app.state.txns_by_tx.loc[body.tx_id, "day"])
@@ -464,15 +477,15 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         rules = [hit["rule_id"] for hit in e._reasons.get(body.tx_id, [])]
         return app.state.store.add(body, day, [i.tx_id for i in rel.items], cut_of(body.tx_id).isoformat(),
                                    seen.isoformat(timespec="seconds") if seen else None,
-                                   rule_ids=rules, in_queue=in_queue(body.tx_id, day))
+                                   rule_ids=rules, in_queue=in_queue(body.tx_id, day), visitor=who)
 
     @app.get("/api/reviews")
-    def list_reviews(day: str | None = None):
-        return app.state.store.list(day)
+    def list_reviews(day: str | None = None, who: str | None = Depends(visitor)):
+        return app.state.store.list(day, who)
 
     @app.get("/api/reviews/{tx_id}/history")
-    def history(tx_id: str):
-        return app.state.store.history(tx_id)
+    def history(tx_id: str, who: str | None = Depends(visitor)):
+        return app.state.store.history(tx_id, who)
 
     @app.get("/api/models")
     def models():

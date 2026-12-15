@@ -28,8 +28,8 @@ class Settings:
     review_store: Path = field(default_factory=lambda: Path("data/review_opinions"))
     laws_path: Path | None = None                 # 법령 조각 laws.jsonl (가공 데이터, 저장소 밖 · 팀 드라이브)
     research_dir: Path | None = None              # 연구 결과 파일 폴더 (INTERFACE §7-3). 없으면 연구 API는 빈 목록
-    read_only: bool = False                       # 공개 시연용 — API 쓰기(POST · PUT)를 모두 403으로 막음
-    admin_token: str | None = None                # 읽기 전용이어도 이 값을 X-WhiteEye-Admin-Token으로 보낸 쓰기는 통과(발표자 준비용)
+    public_demo: bool = False                     # 공개 체험 — 재생 조작은 발표자만, 의견 · 보고서는 방문자(브라우저)별 공간
+    admin_token: str | None = None                # 공개 체험에서 이 값을 X-WhiteEye-Admin-Token으로 보낸 요청 = 발표자
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,6 +45,6 @@ class Settings:
             laws_path=Path(os.environ["WHITEEYE_LAWS_PATH"]) if os.environ.get("WHITEEYE_LAWS_PATH") else None,
             research_dir=(Path(os.environ["WHITEEYE_RESEARCH_DIR"])
                           if os.environ.get("WHITEEYE_RESEARCH_DIR") else None),
-            read_only=os.environ.get("WHITEEYE_READ_ONLY", "").strip().lower() in ("1", "true", "yes", "on"),
+            public_demo=os.environ.get("WHITEEYE_PUBLIC_DEMO", "").strip().lower() in ("1", "true", "yes", "on"),
             admin_token=os.environ.get("WHITEEYE_ADMIN_TOKEN") or None,
         )

@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from datetime import datetime
@@ -109,18 +110,23 @@ def _assist_narrative(ai: dict) -> str:
     return " ".join(parts)
 
 
-def report_id_for(case_id: str, view_bank: str | None) -> str:
-    """전체 시야는 `R-<case_id>`, 은행 시야는 `R-view-070-<case_id>`. case_id는 `C-`로 시작해 서로 겹치지 않는다."""
-    return f"R-{case_id}" if view_bank is None else f"R-view-{view_bank}-{case_id}"
+def report_id_for(case_id: str, view_bank: str | None, visitor: str | None = None) -> str:
+    """전체 시야는 `R-<case_id>`, 은행 시야는 `R-view-070-<case_id>`. case_id는 `C-`로 시작해 서로 겹치지 않는다.
+
+    공개 체험 청중 공간은 끝에 `-u<방문자 해시 10자>`를 붙인다 — 청중끼리, 발표자와 ID가 겹치지 않게.
+    방문자 ID 자체는 넣지 않는다(보고서를 남에게 보여 줘도 ID가 드러나지 않게).
+    """
+    base = f"R-{case_id}" if view_bank is None else f"R-view-{view_bank}-{case_id}"
+    return base if visitor is None else f"{base}-u{hashlib.sha256(visitor.encode()).hexdigest()[:10]}"
 
 
-def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None) -> dict:
+def draft_from(facts: dict, review: dict, now: str, assist: dict | None = None, visitor: str | None = None) -> dict:
     """CaseFacts와 담당자 최신 의견으로 1판을 만든다. 검증을 거친 심사 의견(assist)이 있으면 그 문장 · 인용 ·
     검증 결과를 쓰고, 없으면 템플릿 문장만 쓴다. AI 권고는 담당자 의견과 다른 칸에 둔다."""
     t = facts["target"]
     ai = (assist or {}).get("ai_assist")
     return {
-        "report_id": report_id_for(facts["case_id"], facts["view_bank"]),
+        "report_id": report_id_for(facts["case_id"], facts["view_bank"], visitor),
         "case_id": facts["case_id"],
         "tx_id": t["tx_id"],
         "version": 1,
@@ -173,27 +179,30 @@ class ReportStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
             c.executescript(SCHEMA)
-            if "view_bank" not in {row[1] for row in c.execute("PRAGMA table_info(reports)")}:
+            existing = {row[1] for row in c.execute("PRAGMA table_info(reports)")}
+            if "view_bank" not in existing:
                 c.execute("ALTER TABLE reports ADD COLUMN view_bank TEXT")
+            if "visitor" not in existing:   # 공개 체험 청중 공간. NULL은 발표자 · 평소
+                c.execute("ALTER TABLE reports ADD COLUMN visitor TEXT")
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path, isolation_level=None)
 
-    def latest_for_tx(self, tx_id: str, view_bank: str | None) -> dict | None:
+    def latest_for_tx(self, tx_id: str, view_bank: str | None, visitor: str | None = None) -> dict | None:
         with self._conn() as c:
-            row = c.execute("SELECT body FROM reports WHERE tx_id=? AND view_bank IS ?"
-                            " ORDER BY version DESC LIMIT 1", (tx_id, view_bank)).fetchone()
+            row = c.execute("SELECT body FROM reports WHERE tx_id=? AND view_bank IS ? AND visitor IS ?"
+                            " ORDER BY version DESC LIMIT 1", (tx_id, view_bank, visitor)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def create(self, body: dict, view_bank: str | None) -> dict:
+    def create(self, body: dict, view_bank: str | None, visitor: str | None = None) -> dict:
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                old = c.execute("SELECT report_id FROM reports WHERE tx_id=? AND view_bank IS ? LIMIT 1",
-                                (body["tx_id"], view_bank)).fetchone()
+                old = c.execute("SELECT report_id FROM reports WHERE tx_id=? AND view_bank IS ? AND visitor IS ? LIMIT 1",
+                                (body["tx_id"], view_bank, visitor)).fetchone()
                 if old:
                     raise Conflict(f"이 거래의 보고서가 이미 있습니다: {old[0]} — 수정은 PUT으로")
-                self._insert(c, body, view_bank)
+                self._insert(c, body, view_bank, visitor)
                 c.execute("COMMIT")
             except BaseException:
                 c.execute("ROLLBACK")
@@ -201,29 +210,32 @@ class ReportStore:
         return body
 
     @staticmethod
-    def _insert(c: sqlite3.Connection, body: dict, view_bank: str | None) -> None:
-        c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at, view_bank) VALUES (?,?,?,?,?,?)",
+    def _insert(c: sqlite3.Connection, body: dict, view_bank: str | None, visitor: str | None) -> None:
+        c.execute("INSERT INTO reports (report_id, version, tx_id, body, created_at, view_bank, visitor)"
+                  " VALUES (?,?,?,?,?,?,?)",
                   (body["report_id"], body["version"], body["tx_id"],
-                   json.dumps(body, ensure_ascii=False), body["created_at"], view_bank))
+                   json.dumps(body, ensure_ascii=False), body["created_at"], view_bank, visitor))
 
-    def versions(self, report_id: str, view_bank: str | None) -> list[dict]:
+    def versions(self, report_id: str, view_bank: str | None, visitor: str | None = None) -> list[dict]:
         with self._conn() as c:
             return [json.loads(r[0]) for r in c.execute(
-                "SELECT body FROM reports WHERE report_id=? AND view_bank IS ? ORDER BY version", (report_id, view_bank))]
+                "SELECT body FROM reports WHERE report_id=? AND view_bank IS ? AND visitor IS ? ORDER BY version",
+                (report_id, view_bank, visitor))]
 
-    def edit(self, report_id: str, e: ReportEdit, view_bank: str | None) -> dict | None:
+    def edit(self, report_id: str, e: ReportEdit, view_bank: str | None, visitor: str | None = None) -> dict | None:
         """새 버전을 더한다. 이 시야에 보고서가 없으면 None. 기준 버전이 최신이 아니면 Conflict."""
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
             try:
-                row = c.execute("SELECT body FROM reports WHERE report_id=? AND view_bank IS ?"
-                                " ORDER BY version DESC LIMIT 1", (report_id, view_bank)).fetchone()
+                row = c.execute("SELECT body FROM reports WHERE report_id=? AND view_bank IS ? AND visitor IS ?"
+                                " ORDER BY version DESC LIMIT 1", (report_id, view_bank, visitor)).fetchone()
                 if row is None:
                     c.execute("ROLLBACK")
                     return None
                 prev = json.loads(row[0])
                 bodies = [json.loads(b) for (b,) in c.execute(
-                    "SELECT body FROM reports WHERE report_id=? AND view_bank IS ?", (report_id, view_bank))]
+                    "SELECT body FROM reports WHERE report_id=? AND view_bank IS ? AND visitor IS ?",
+                    (report_id, view_bank, visitor))]
                 authors = {b["author"] for b in bodies} | {e.author}
                 # 보고서의 근거가 된 담당자 의견을 쓴 사람도 작성자로 본다(FE #14와 같은 규칙)
                 authors |= {by for b in bodies if (by := b["sections"]["5_suspicion_basis"]["reviewer_opinion"].get("by"))}
@@ -241,7 +253,7 @@ class ReportStore:
                     body["validation_state"] = "needs_revalidation"
                 if e.notes is not None:
                     body["sections"]["6_analysis_notes"]["notes"] = e.notes
-                self._insert(c, body, view_bank)
+                self._insert(c, body, view_bank, visitor)
                 c.execute("COMMIT")
             except BaseException:
                 if c.in_transaction:
