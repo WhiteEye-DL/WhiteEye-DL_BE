@@ -8,16 +8,19 @@ import asyncio
 import contextlib
 import dataclasses
 import re
+import secrets
 import time
 from datetime import datetime
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from prometheus_client.openmetrics.exposition import CONTENT_TYPE_LATEST as OPENMETRICS_TYPE
 from prometheus_client.openmetrics.exposition import generate_latest as generate_openmetrics
 from pydantic import BaseModel, field_validator
+from starlette.routing import Match
 
 from . import tracing
 from .bus import Bus, KafkaBus
@@ -35,6 +38,8 @@ from .review_assist import AssistStore, assist, law_kb_for, make_generator, publ
 from .reviews import ReviewIn, ReviewStore
 
 NOT_FOUND = "거래를 찾을 수 없거나 아직 볼 수 없는 시각입니다"
+READ_ONLY = "읽기 전용 시연 서버입니다 — 재생 조작과 의견 · 보고서 저장은 할 수 없어요"
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 class LoadIn(BaseModel):
@@ -99,6 +104,28 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         app.state.metrics.registry.unregister(compliance)
 
     app = FastAPI(title="WhiteEye BE", lifespan=lifespan)
+
+    def route_path(scope) -> str:
+        """요청에 맞는 경로 틀 (라벨에 tx_id 값이 들어가지 않게)"""
+        for route in app.router.routes:
+            if route.matches(scope)[0] == Match.FULL:
+                return getattr(route, "path", "unmatched")
+        return "unmatched"
+
+    if settings.read_only:
+        def is_admin(request: Request) -> bool:
+            sent = request.headers.get("x-whiteeye-admin-token", "")
+            return bool(settings.admin_token and sent and secrets.compare_digest(sent, settings.admin_token))
+
+        # CORS 미들웨어보다 먼저 추가 = 그 안쪽 — 403에도 CORS 헤더가 붙어 화면이 안내 문구를 읽는다
+        @app.middleware("http")
+        async def refuse_writes(request: Request, call_next):
+            if (request.method in WRITE_METHODS and request.url.path.startswith("/api/")
+                    and not is_admin(request)):
+                app.state.metrics.write_refused.labels(route=route_path(request.scope)).inc()
+                return JSONResponse({"detail": READ_ONLY}, status_code=403)
+            return await call_next(request)
+
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
     tracing.setup("whiteeye-api")          # WHITEEYE_TRACING=on일 때만 (Task 6i)
     tracing.instrument_fastapi(app)

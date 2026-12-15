@@ -31,6 +31,8 @@ class Metrics:
                               buckets=TICK_BUCKETS, registry=r)
         self.http = Histogram("whiteeye_http_request_duration_seconds", "HTTP 요청 시간", ["route", "method", "status"],
                               buckets=HTTP_BUCKETS, registry=r)
+        self.write_refused = Counter("whiteeye_write_refused", "읽기 전용 모드에서 거절한 쓰기 요청 수", ["route"],
+                                     registry=r)
         self.future_leak = Counter("whiteeye_future_leak", "응답 직전에 걸러 낸 미래 행 수 (0이어야 함)", ["route"],
                                    registry=r)
         self.close_mismatch = Gauge("whiteeye_close_mismatch",

@@ -28,6 +28,8 @@ services:
       WHITEEYE_DATA_DIR: /serve
       TZ: Asia/Seoul             # 의견 · 보고서 저장 시각을 한국 시간으로
       WHITEEYE_REVIEW_GENERATOR: ${WHITEEYE_REVIEW_GENERATOR:-template}   # 저장본 시연은 stored
+      WHITEEYE_READ_ONLY: ${WHITEEYE_READ_ONLY:-0}         # 외부 공개 때 1 — 쓰기를 막음(docs/시연.md 5절)
+      WHITEEYE_ADMIN_TOKEN: ${WHITEEYE_ADMIN_TOKEN:-}      # 읽기 전용이어도 발표자 curl만 통과
       WHITEEYE_REVIEW_STORE: /rag/review_opinions
       WHITEEYE_LAWS_PATH: ${WHITEEYE_LAWS_FILE:+/rag/}${WHITEEYE_LAWS_FILE:-}
     volumes:
