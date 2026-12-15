@@ -150,6 +150,29 @@ def test_report_needs_own_opinion(pub):
 def test_visitor_can_make_review_assist(pub):
     tx = close_day(pub)
     assert pub.post(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 200
+    assert pub.get(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 200
+
+
+def test_review_assist_is_per_visitor(pub):
+    """청중이 분석 의견을 열어도 발표자 · 다른 청중의 분석 의견과 보고서 초안은 그대로(BE #44 리뷰)"""
+    tx = close_day(pub)
+    assert pub.post(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 200
+    assert pub.get(f"/api/transactions/{tx}/review-assist").status_code == 404              # 발표자
+    assert pub.get(f"/api/transactions/{tx}/review-assist", headers=BOB).status_code == 404  # 다른 청중
+    assert review(pub, tx, ADMIN, "발표자 사유").status_code == 201
+    rep = pub.post("/api/reports", json={"tx_id": tx}, headers=ADMIN)
+    assert rep.status_code == 201
+    assert rep.json()["sections"]["5_suspicion_basis"]["ai_generator"] is None                                       # 청중 분석 의견이 안 들어감
+    review(pub, tx, ANN)
+    mine = pub.post("/api/reports", json={"tx_id": tx}, headers=ANN)
+    assert mine.json()["sections"]["5_suspicion_basis"]["ai_generator"] is not None                                  # 청중 자기 보고서에는 들어감
+
+
+def test_presenter_review_assist_goes_to_main_space(pub):
+    tx = close_day(pub)
+    assert pub.post(f"/api/transactions/{tx}/review-assist", headers={**ADMIN, **ANN}).status_code == 200
+    assert pub.get(f"/api/transactions/{tx}/review-assist").status_code == 200
+    assert pub.get(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 404
 
 
 def test_compliance_counts_presenter_space_only(pub):

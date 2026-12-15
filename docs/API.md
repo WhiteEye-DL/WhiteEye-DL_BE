@@ -236,7 +236,7 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 - `GET /metrics`는 [관측 작업(Task 6d)](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/14)이 반영된 환경에서 Prometheus 지표를 제공합니다.
 - **공개 체험 모드**(`WHITEEYE_PUBLIC_DEMO=1`, 외부에 공개한 시연 서버용 — 청중이 직접 눌러 보되 발표 상태는 안 바뀜):
   - 발표자 = `X-WhiteEye-Admin-Token`이 `WHITEEYE_ADMIN_TOKEN`과 같은 요청. 재생 조작(`/api/replay/*` 쓰기)은 발표자만 — 아니면 `403 {"detail": "공개 체험 서버에서는 재생을 발표자만 조작해요 — …"}`
-  - 청중 = `X-WhiteEye-Visitor: <16~64자 [A-Za-z0-9_-]>`(화면이 브라우저마다 만드는 임의 ID). 의견 · 보고서 · 분석 의견 쓰기는 이 ID가 있어야 하고(없으면 403), 의견(`/reviews` · 이력 · 목록의 `review` · `related.anchor.review`)과 보고서(생성 · 수정 · 버전 · 거래별 최신)는 **그 방문자 공간에서만** 읽고 씀. 방문자 보고서 ID는 `R-…-u<해시 10자>`(방문자 ID 자체는 안 드러남)
+  - 청중 = `X-WhiteEye-Visitor: <16~64자 [A-Za-z0-9_-]>`(화면이 브라우저마다 만드는 임의 ID). 의견 · 보고서 · 분석 의견 쓰기는 이 ID가 있어야 하고(없으면 403), 의견(`/reviews` · 이력 · 목록의 `review` · `related.anchor.review`)과 보고서(생성 · 수정 · 버전 · 거래별 최신) · 분석 의견(`/transactions/{tx_id}/review-assist` 생성 · 조회, 보고서 초안에 들어가는 분석 의견 포함)은 **그 방문자 공간에서만** 읽고 씀. 방문자 보고서 ID는 `R-…-u<해시 10자>`(방문자 ID 자체는 안 드러남)
   - 발표자와 ID 없는 읽기는 발표자 공간. 마감 기록 · 준법감시 지표는 발표자 공간만 셈. 실시간 방송(`/ws/replay`)은 모두가 같은 재생을 보고, 목록 `review` 표시는 발표자 공간 것
   - 403에도 CORS 헤더가 붙음. 거절 수 `whiteeye_write_refused_total{route}`. 모드를 끄면 두 헤더는 무시(지금과 같음)
 

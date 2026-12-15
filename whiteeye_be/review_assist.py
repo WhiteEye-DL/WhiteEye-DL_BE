@@ -235,7 +235,8 @@ class AssistStore:
     """생성 · 검증 결과를 쌓아 둔다(덮어쓰지 않음). 화면은 지금 시야(`view_bank`)의 가장 최근 것을 읽는다.
 
     같은 거래라도 시야가 다르면 사실 · 근거가 달라서, 시야를 같이 저장하고 같은 시야끼리만 읽는다
-    (전체 시야는 NULL). 시야 칸이 없던 때 저장한 행은 전체 시야로 본다."""
+    (전체 시야는 NULL). 시야 칸이 없던 때 저장한 행은 전체 시야로 본다.
+    공개 체험 모드에서는 방문자(`visitor`)별로도 나눈다 — NULL은 발표자 · 평소 공간."""
 
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -246,15 +247,17 @@ class AssistStore:
             c.execute("CREATE INDEX IF NOT EXISTS review_assist_tx ON review_assist(tx_id)")
             if "view_bank" not in {row[1] for row in c.execute("PRAGMA table_info(review_assist)")}:
                 c.execute("ALTER TABLE review_assist ADD COLUMN view_bank TEXT")
+            if "visitor" not in {row[1] for row in c.execute("PRAGMA table_info(review_assist)")}:
+                c.execute("ALTER TABLE review_assist ADD COLUMN visitor TEXT")
 
-    def add(self, tx_id: str, body: dict, view_bank: str | None) -> dict:
+    def add(self, tx_id: str, body: dict, view_bank: str | None, visitor: str | None = None) -> dict:
         with sqlite3.connect(self.db_path) as c:
-            c.execute("INSERT INTO review_assist (tx_id, body, created_at, view_bank) VALUES (?,?,?,?)",
-                      (tx_id, json.dumps(body, ensure_ascii=False), body["generated_at"], view_bank))
+            c.execute("INSERT INTO review_assist (tx_id, body, created_at, view_bank, visitor) VALUES (?,?,?,?,?)",
+                      (tx_id, json.dumps(body, ensure_ascii=False), body["generated_at"], view_bank, visitor))
         return body
 
-    def latest(self, tx_id: str, view_bank: str | None) -> dict | None:
+    def latest(self, tx_id: str, view_bank: str | None, visitor: str | None = None) -> dict | None:
         with sqlite3.connect(self.db_path) as c:
-            row = c.execute("SELECT body FROM review_assist WHERE tx_id=? AND view_bank IS ? ORDER BY id DESC LIMIT 1",
-                            (tx_id, view_bank)).fetchone()
+            row = c.execute("SELECT body FROM review_assist WHERE tx_id=? AND view_bank IS ? AND visitor IS ?"
+                            " ORDER BY id DESC LIMIT 1", (tx_id, view_bank, visitor)).fetchone()
         return json.loads(row[0]) if row else None
