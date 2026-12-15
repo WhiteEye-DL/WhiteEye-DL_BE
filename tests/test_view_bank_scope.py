@@ -179,7 +179,6 @@ def test_C3_unknowns_say_other_banks_are_not_visible(bank):
     assert any("다른 은행" in u or "타행" in u for u in facts_of(bank)["unknowns"])
 
 
-@pytest.mark.xfail(strict=True, reason="검증기(AI vendor)가 '070' · '③'을 근거 없는 숫자(UNBOUND_NUMBER)로 막음 — 템플릿에 넣어도 숨겨짐. BE는 숫자 없는 시야 문장(_VIEW_UNKNOWN)으로 대신함. 검증기가 view_bank를 알게 되면 풀 것")
 def test_C4_view_limit_sentence_survives_in_template(bank):
     f = facts_of(bank)
     f["unknowns"].append("③ 연쇄 이동: 070 은행에서 상대 계좌의 앞 거래를 확인할 수 없음")

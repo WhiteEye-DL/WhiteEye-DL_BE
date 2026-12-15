@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -77,6 +78,14 @@ def _criterion_text(c: dict) -> tuple[str, list[str]] | None:
     return None
 
 
+def _without_view_bank(text: str, f: dict) -> str:
+    """문장에서 이 시야 은행 번호(「070 은행」 · 「070은행」 · 「070번 은행」)를 지운 것"""
+    bank = f.get("view_bank")
+    if not bank:
+        return text
+    return re.sub(rf"(?<![\d:]){re.escape(str(bank))}\s*(?:번\s*)?은행", "은행", text)
+
+
 def template_opinion(f: dict) -> dict:
     crit = []
     for c in f["criteria"]:
@@ -93,8 +102,9 @@ def template_opinion(f: dict) -> dict:
         "inferences": inferences,
         "criteria": crit,
         "citations": [],
-        # 날짜 · 건수가 든 unknowns는 검증기가 값 주소로 확인할 수 없어 뺀다(CaseFacts · 보고서 6번 칸에는 그대로 있음)
-        "missing_info": [u for u in f["unknowns"] if not any(ch.isdigit() for ch in u)],
+        # 날짜 · 건수가 든 unknowns는 검증기가 값 주소로 확인할 수 없어 뺀다(CaseFacts · 보고서 6번 칸에는 그대로 있음).
+        # 은행 시야 번호(「070 은행」)는 검증기가 view_bank로 확인하므로, 기준 번호 ①~⑤는 숫자가 아니므로 치지 않는다(AI #13)
+        "missing_info": [u for u in f["unknowns"] if not any(ch.isdecimal() for ch in _without_view_bank(u, f))],
         "additional_checks": list(CHECKS),
         "ai_recommendation": "recommend_investigation",
         "generator": {"mode": "template", "model": None, "runtime": "WhiteEye BE",
