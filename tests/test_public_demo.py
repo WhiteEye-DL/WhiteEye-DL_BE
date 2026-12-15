@@ -90,7 +90,7 @@ def test_visitor_can_save_and_only_they_see_it(pub):
     assert review(pub, tx, ANN, "앤의 사유").status_code == 201
     assert [r["reason"] for r in pub.get("/api/reviews", params={"day": DAY}, headers=ANN).json()] == ["앤의 사유"]
     assert pub.get("/api/reviews", params={"day": DAY}, headers=BOB).json() == []
-    assert pub.get("/api/reviews", params={"day": DAY}).json() == []                    # 발표자 공간
+    assert pub.get("/api/reviews", params={"day": DAY}, headers=ADMIN).json() == []      # 발표자 공간
     assert pub.get("/api/reviews", params={"day": DAY}, headers=ADMIN).json() == []
     assert len(pub.get(f"/api/reviews/{tx}/history", headers=ANN).json()) == 1
     assert pub.get(f"/api/reviews/{tx}/history", headers=BOB).json() == []
@@ -118,7 +118,7 @@ def test_write_without_visitor_is_refused(pub):
 def test_presenter_writes_to_main_space(pub):
     tx = close_day(pub)
     assert review(pub, tx, {**ADMIN, **ANN}, "발표자 사유").status_code == 201   # 토큰이 있으면 발표자 공간
-    assert [r["reason"] for r in pub.get("/api/reviews", params={"day": DAY}).json()] == ["발표자 사유"]
+    assert [r["reason"] for r in pub.get("/api/reviews", params={"day": DAY}, headers=ADMIN).json()] == ["발표자 사유"]
     assert pub.get("/api/reviews", params={"day": DAY}, headers=ANN).json() == []
 
 
@@ -133,7 +133,7 @@ def test_reports_are_per_visitor(pub):
     assert rid != bob.json()["report_id"]
     assert ANN["X-WhiteEye-Visitor"] not in rid                       # 방문자 ID 자체는 드러나지 않음
     assert pub.get(f"/api/reports/{rid}/versions", headers=BOB).status_code == 404
-    assert pub.get(f"/api/reports/{rid}/versions").status_code == 404
+    assert pub.get(f"/api/reports/{rid}/versions", headers=ADMIN).status_code == 404
     edit = {"base_version": 1, "author": "앤", "notes": "메모", "edit_reason": "메모 추가", "status": "revised"}
     assert pub.put(f"/api/reports/{rid}", json=edit, headers=BOB).status_code == 404   # 남의 보고서는 못 고침
     assert pub.put(f"/api/reports/{rid}", json=edit, headers=ANN).status_code == 200
@@ -157,7 +157,7 @@ def test_review_assist_is_per_visitor(pub):
     """청중이 분석 의견을 열어도 발표자 · 다른 청중의 분석 의견과 보고서 초안은 그대로(BE #44 리뷰)"""
     tx = close_day(pub)
     assert pub.post(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 200
-    assert pub.get(f"/api/transactions/{tx}/review-assist").status_code == 404              # 발표자
+    assert pub.get(f"/api/transactions/{tx}/review-assist", headers=ADMIN).status_code == 404  # 발표자
     assert pub.get(f"/api/transactions/{tx}/review-assist", headers=BOB).status_code == 404  # 다른 청중
     assert review(pub, tx, ADMIN, "발표자 사유").status_code == 201
     rep = pub.post("/api/reports", json={"tx_id": tx}, headers=ADMIN)
@@ -171,8 +171,26 @@ def test_review_assist_is_per_visitor(pub):
 def test_presenter_review_assist_goes_to_main_space(pub):
     tx = close_day(pub)
     assert pub.post(f"/api/transactions/{tx}/review-assist", headers={**ADMIN, **ANN}).status_code == 200
-    assert pub.get(f"/api/transactions/{tx}/review-assist").status_code == 200
+    assert pub.get(f"/api/transactions/{tx}/review-assist", headers=ADMIN).status_code == 200
     assert pub.get(f"/api/transactions/{tx}/review-assist", headers=ANN).status_code == 404
+
+
+def test_reads_without_key_or_visitor_see_nothing(pub):
+    """공개 모드에서 키도 방문자 ID도 없는 조회는 빈 공간 — 발표자 의견 · 분석 의견 · 보고서가 안 읽힘(코덱스 검토)"""
+    tx = close_day(pub)
+    assert review(pub, tx, ADMIN, "발표자 사유").status_code == 201
+    assert pub.post(f"/api/transactions/{tx}/review-assist", headers=ADMIN).status_code == 200
+    rid = pub.post("/api/reports", json={"tx_id": tx}, headers=ADMIN).json()["report_id"]
+    assert pub.get("/api/reviews", params={"day": DAY}).json() == []
+    assert pub.get(f"/api/reviews/{tx}/history").json() == []
+    assert pub.get(f"/api/transactions/{tx}/review-assist").status_code == 404
+    assert pub.get(f"/api/reports/{rid}/versions").status_code == 404
+    assert pub.get(f"/api/transactions/{tx}/report").status_code == 404
+    assert all(r.get("review") is None for r in pub.get(f"/api/days/{DAY}/queue").json()["items"])
+    bad = {"X-WhiteEye-Visitor": "short"}                                  # 형식이 틀린 ID도 같음
+    assert pub.get("/api/reviews", params={"day": DAY}, headers=bad).json() == []
+    assert review(pub, tx, {}).status_code == 403                          # 쓰기는 그대로 막힘
+    assert [r["reason"] for r in pub.get("/api/reviews", params={"day": DAY}, headers=ADMIN).json()] == ["발표자 사유"]
 
 
 def test_compliance_counts_presenter_space_only(pub):

@@ -42,6 +42,7 @@ REPLAY_PRESENTER_ONLY = "공개 체험 서버에서는 재생을 발표자만 �
 NEED_VISITOR = "공개 체험 서버에서는 방문자 ID(X-WhiteEye-Visitor)가 있어야 저장할 수 있어요"
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 VISITOR_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")   # 화면이 브라우저마다 만드는 임의 ID(UUID)
+ANON_SPACE = "-anon"   # 공개 모드에서 키 · 방문자 ID 없는 조회가 보는 빈 공간(방문자 ID 형식과 안 겹침)
 
 
 class LoadIn(BaseModel):
@@ -118,12 +119,19 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         sent = request.headers.get("x-whiteeye-admin-token", "")
         return bool(settings.admin_token and sent and secrets.compare_digest(sent, settings.admin_token))
 
-    def visitor(request: Request) -> str | None:
-        """공개 체험 모드에서 이 요청의 청중 공간. 발표자 · 평소 모드 · ID 없음은 None(발표자 공간)."""
-        if not settings.public_demo or is_admin(request):
-            return None
+    def sent_visitor(request: Request) -> str | None:
+        """헤더의 방문자 ID(형식이 맞을 때만)"""
         sent = request.headers.get("x-whiteeye-visitor", "")
         return sent if VISITOR_ID.fullmatch(sent) else None
+
+    def visitor(request: Request) -> str | None:
+        """공개 체험 모드에서 이 요청의 공간. 발표자 · 평소 모드는 None(발표자 공간).
+
+        공개 모드에서 키도 방문자 ID도 없는 요청은 빈 공간(ANON_SPACE) — 발표자 기록이 키 없이 읽히지 않게.
+        ANON_SPACE는 방문자 ID 형식(16자 이상)과 겹치지 않고, 쓰기는 guard_writes가 먼저 막는다."""
+        if not settings.public_demo or is_admin(request):
+            return None
+        return sent_visitor(request) or ANON_SPACE
 
     if settings.public_demo:
         # CORS 미들웨어보다 먼저 추가 = 그 안쪽 — 403에도 CORS 헤더가 붙어 화면이 안내 문구를 읽는다
@@ -132,7 +140,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             path = request.url.path
             if request.method in WRITE_METHODS and path.startswith("/api/") and not is_admin(request):
                 refuse = (REPLAY_PRESENTER_ONLY if path.startswith("/api/replay/")
-                          else NEED_VISITOR if visitor(request) is None else None)
+                          else NEED_VISITOR if sent_visitor(request) is None else None)
                 if refuse:
                     app.state.metrics.write_refused.labels(route=route_path(request.scope)).inc()
                     return JSONResponse({"detail": refuse}, status_code=403)
