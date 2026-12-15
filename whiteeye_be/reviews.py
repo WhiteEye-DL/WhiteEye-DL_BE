@@ -72,7 +72,11 @@ def _ensure_compliance(c: sqlite3.Connection) -> None:
 
 
 class ReviewStore:
-    """`view_bank` 시야의 의견 · 마감 기록만 읽고 쓴다. 예시 데이터(is_sample)는 시야와 무관하다."""
+    """`view_bank` 시야의 의견 · 마감 기록만 읽고 쓴다. 예시 데이터(is_sample)는 시야와 무관하다.
+
+    `visitor`: 공개 체험 모드의 청중 공간(브라우저마다 하나). `None`은 발표자 · 평소 공간이고,
+    마감 기록과 준법감시 지표는 이 공간만 센다.
+    """
 
     def __init__(self, db_path: Path, view_bank: str | None = None):
         self.db_path = Path(db_path)
@@ -88,6 +92,7 @@ class ReviewStore:
                 "is_sample": "INTEGER NOT NULL DEFAULT 0",
                 "by_name": "TEXT",   # 의견 작성자(by). 예전 행은 NULL
                 "view_bank": "TEXT",
+                "visitor": "TEXT",   # 공개 체험 청중 공간. NULL은 발표자 · 평소
             }.items():
                 if column not in existing:
                     c.execute(f"ALTER TABLE reviews ADD COLUMN {column} {definition}")
@@ -105,33 +110,35 @@ class ReviewStore:
 
     def add(self, r: ReviewIn, day: str, related_tx_ids: list[str], visible_until: str,
             alert_received_at: str | None, *, rule_ids: list[str] | None = None,
-            in_queue: bool | None = None) -> dict:
+            in_queue: bool | None = None, visitor: str | None = None) -> dict:
         now = datetime.now().isoformat(timespec="seconds")
         with self._conn() as c:
             cur = c.execute(
                 "INSERT INTO reviews (tx_id, day, opinion, reason, related_tx_ids, visible_until,"
-                " alert_received_at, created_at, rule_ids, in_queue, by_name, view_bank) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " alert_received_at, created_at, rule_ids, in_queue, by_name, view_bank, visitor)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r.tx_id, day, r.opinion, r.reason, json.dumps(related_tx_ids), visible_until,
-                 alert_received_at, now, json.dumps(rule_ids or []), in_queue, r.by, self.view_bank))
+                 alert_received_at, now, json.dumps(rule_ids or []), in_queue, r.by, self.view_bank, visitor))
             row = c.execute(f"SELECT {','.join(COLS)} FROM reviews WHERE id=?", (cur.lastrowid,)).fetchone()
         return self._out(row)
 
-    def list(self, day: str | None = None) -> list[dict]:
-        q, args = f"SELECT {','.join(COLS)} FROM reviews WHERE is_sample=0 AND view_bank IS ?", (self.view_bank,)
+    def list(self, day: str | None = None, visitor: str | None = None) -> list[dict]:
+        q = f"SELECT {','.join(COLS)} FROM reviews WHERE is_sample=0 AND view_bank IS ? AND visitor IS ?"
+        args = (self.view_bank, visitor)
         if day:
             q, args = q + " AND day=?", (*args, day)
         with self._conn() as c:
             return [self._out(r) for r in c.execute(q + " ORDER BY id", args)]
 
-    def history(self, tx_id: str) -> list[dict]:
+    def history(self, tx_id: str, visitor: str | None = None) -> list[dict]:
         with self._conn() as c:
             return [self._out(r) for r in c.execute(
-                f"SELECT {','.join(COLS)} FROM reviews WHERE tx_id=? AND is_sample=0 AND view_bank IS ? ORDER BY id",
-                (tx_id, self.view_bank))]
+                f"SELECT {','.join(COLS)} FROM reviews WHERE tx_id=? AND is_sample=0 AND view_bank IS ?"
+                " AND visitor IS ? ORDER BY id", (tx_id, self.view_bank, visitor))]
 
-    def latest(self, day: str) -> dict[str, dict]:
+    def latest(self, day: str, visitor: str | None = None) -> dict[str, dict]:
         out: dict[str, dict] = {}
-        for r in self.list(day):
+        for r in self.list(day, visitor):
             out[r["tx_id"]] = r  # id 순이라 마지막이 최신
         return out
 
@@ -165,14 +172,15 @@ class ReviewStore:
             )
 
     def compliance_snapshot(self) -> tuple[list, list, list]:
-        mine, args = "WHERE is_sample=1 OR view_bank IS ?", (self.view_bank,)
+        cond, args = "is_sample=1 OR view_bank IS ?", (self.view_bank,)
+        mine = f"WHERE {cond}"
         with self._conn() as c:
             c.row_factory = sqlite3.Row
             c.execute("BEGIN")
             days = c.execute(f"SELECT day, is_sample, closed_at FROM compliance_days {mine}", args).fetchall()
             alerts = c.execute(f"SELECT * FROM compliance_alerts {mine}", args).fetchall()
-            reviews = c.execute(
+            reviews = c.execute(   # 청중 공간(visitor)의 의견은 준법감시 지표에 넣지 않는다
                 "SELECT day, is_sample, tx_id, opinion, reason, rule_ids, in_queue, "
-                f"alert_received_at, created_at FROM reviews {mine} ORDER BY id", args,
+                f"alert_received_at, created_at FROM reviews WHERE ({cond}) AND visitor IS NULL ORDER BY id", args,
             ).fetchall()
         return days, alerts, reviews

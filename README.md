@@ -182,6 +182,8 @@ cp .env.example .env     # Compose 설정을 바꿀 때만 복사해요
 | `WHITEEYE_REVIEW_GENERATOR` | 심사 의견 생성 방식 `template` · `stored` (유료 LLM API 없음) | `template` |
 | `WHITEEYE_REVIEW_STORE` | `stored`가 읽을 `<case_id>.json` 폴더(은행 시야는 그 아래 `view-070/`) | `data/review_opinions` |
 | `WHITEEYE_LAWS_PATH` | 법령 조각 `laws.jsonl` 경로 (팀 드라이브 가공 데이터, 커밋 금지). `stored`는 필수 — 없으면 서버가 시작하지 않아요 | 없음 |
+| `WHITEEYE_PUBLIC_DEMO` | `1`이면 공개 체험 모드 — 재생 조작은 발표자만, 의견 · 보고서는 방문자(브라우저)마다 따로 저장해요([docs/시연.md](docs/시연.md) 5절) | `0` |
+| `WHITEEYE_ADMIN_TOKEN` | 발표자 키. 이 값을 `X-WhiteEye-Admin-Token` 헤더로 보낸 요청은 재생을 조작하고 발표자 공간에 써요(커밋 금지) | 없음 |
 
 ## 🌿 브랜치 · PR
 
