@@ -90,7 +90,7 @@ CURRENCY_WORDS = {"달러": ("US Dollar", "Canadian Dollar", "Australian Dollar"
                   "파운드": ("UK Pound",), "루피": ("Rupee",), "프랑": ("Swiss Franc",), "헤알": ("Brazil Real",),
                   "루블": ("Ruble",), "비트코인": ("Bitcoin",), "BTC": ("Bitcoin",)}
 # "904번 은행" — 계좌 ID 앞부분(은행 번호)
-BANK_RE = re.compile(r"(?<![\d:])(\d{2,4})\s*번\s*은행")
+BANK_RE = re.compile(r"(?<![\d:])(\d{2,4})\s*(?:번\s*)?은행")   # 「904번 은행」 · 「070 은행」 · 「070은행」
 # 여러 건을 주장하는 표현 → refs 에 거래 2건 이상이나 2 이상인 건수 값이 있어야 함
 MULTI_RE = re.compile(r"여러\s?(?:차례|번|곳|계좌|건|단계|명)|수\s?차례|반복|다수의?|잇따라|연달아|거듭")
 COUNT_KEY = re.compile(r"(?:^n_|count|depth)")
@@ -278,6 +278,23 @@ def _accounts(facts: CaseFacts) -> set[str]:
     return {a for tx in facts.txs().values() for a in (tx.sender, tx.receiver) if a}
 
 
+def _same_bank(written: str, known: str) -> bool:
+    """글에 쓴 은행 번호가 사례 값(known)과 같은 은행인가.
+
+    원본 은행 ID는 앞자리 0까지 문자열로 구분한다(HI-Small에 012와 0012, 010과 0010이 따로 있다).
+    그래서 원본 문자열끼리는 정확히 같아야 한다. 사례 값이 정수로 바꾼 계좌 키 앞자리(예 '70')라 0이
+    이미 없을 때만 글 쪽의 앞자리 0을 무시한다('070' → '70')."""
+    if written == known:
+        return True
+    return known == (known.lstrip("0") or "0") and (written.lstrip("0") or "0") == known
+
+
+def _case_bank(b: str, facts: CaseFacts) -> bool:
+    """사례 어느 계좌의 은행이거나, 이 사례를 만든 은행 시야(view_bank)인가."""
+    banks = {a.split(":", 1)[0] for a in _accounts(facts)} | ({facts.view_bank} if facts.view_bank else set())
+    return any(_same_bank(b, x) for x in banks)
+
+
 def _account_spans(text: str, accounts: set[str]) -> list[tuple[int, int, str, str | None]]:
     """(시작, 끝, 계좌, 역할 'from' · 'to' · None)."""
     out = []
@@ -407,8 +424,8 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         subj = in_clause[0] if len(in_clause) == 1 else (
             next(iter(ref_tx)) if not tx_in_text and len(ref_tx) == 1 and next(iter(ref_tx)) in txs else None)
         if subj is None:
-            for s, _e, b in bank_spans:      # 주어 거래가 없으면 사례 어느 계좌의 은행이면 통과
-                if cs <= s < ce and b not in {a.split(":", 1)[0] for a in _accounts(facts)}:
+            for s, _e, b in bank_spans:      # 주어 거래가 없으면 사례 어느 계좌의 은행이거나 이 시야 은행이면 통과
+                if cs <= s < ce and not _case_bank(b, facts):
                     res.add("ATTR_MISMATCH", where, f"은행 {b} 은(는) 이 사례 어느 계좌의 은행도 아님", found=f"{b}번 은행")
             continue
         tx = txs[subj]
@@ -429,7 +446,7 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         # 속성: 은행 번호 · 결제 방식
         banks = {tx.sender.split(":", 1)[0], tx.receiver.split(":", 1)[0]}
         for s, _e, b in bank_spans:
-            if cs <= s < ce and b not in banks:
+            if cs <= s < ce and not any(_same_bank(b, x) for x in banks):
                 res.add("ATTR_MISMATCH", where, f"{subj} 의 은행은 {sorted(banks)} 인데 {b} 로 씀",
                         expected=sorted(banks), found=f"{b}번 은행")
         clause_raw = text[cs:ce]

@@ -96,6 +96,7 @@ class CaseFacts:
     unknowns: list[str] = field(default_factory=list)
     model_run_id: str | None = None
     criteria_version: str | None = None
+    view_bank: str | None = None      # 은행 시야(공통 명세 §7-1). 「070 은행」의 070은 사례 값으로 본다. None은 전체 시야
 
     def __post_init__(self):
         bad = FORBIDDEN_KEYS & set(self.aggregates)
@@ -128,7 +129,8 @@ class CaseFacts:
             related=[RelatedTx(tx(r["tx"]), r.get("relation", ""), r.get("after_target"), r.get("hop"),
                                r.get("direction"), r.get("method")) for r in d.get("related", [])],
             aggregates=dict(d.get("aggregates", {})), as_of=d.get("as_of"), unknowns=list(d.get("unknowns", [])),
-            model_run_id=d.get("model_run_id"), criteria_version=d.get("criteria_version"))
+            model_run_id=d.get("model_run_id"), criteria_version=d.get("criteria_version"),
+            view_bank=None if d.get("view_bank") is None else str(d["view_bank"]))
 
     # ------------------------------------------------------------------ 시각
     @property
