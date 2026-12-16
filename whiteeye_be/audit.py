@@ -59,7 +59,7 @@ class AuditLog:
 
 
 class Reconciler:
-    """audit가 alerts를 따로 읽으며 정합성을 대조한다 → `whiteeye_reconcile_*` 지표 (:9101/metrics).
+    """audit가 alerts를 따로 읽으며 정합성을 대조한다 → `whiteeye_reconcile_*{run_id, day}` 지표 (:9101/metrics).
 
     기대 = 점수 파일의 그날 행 중 받은 mark(watermark)까지. 보낸 것 = 기대와 같다고 본다
     (scorer가 점수 있는 거래만 넘기므로 — transactions까지 읽지 않음).
@@ -76,10 +76,11 @@ class Reconciler:
             g = g.sort_values("timestamp")
             self._by_day[d] = (g["timestamp"].reset_index(drop=True), {tx: i for i, tx in enumerate(g["tx_id"])})
         self.registry = CollectorRegistry()
-        self.g_missing = Gauge("whiteeye_reconcile_missing", "기대했는데 안 온 경보 수", ["run_id"], registry=self.registry)
-        self.g_duplicate = Gauge("whiteeye_reconcile_duplicate", "2번 이상 온 경보 수", ["run_id"], registry=self.registry)
-        self.g_unexpected = Gauge("whiteeye_reconcile_unexpected", "기대하지 않은 경보 수", ["run_id"],
+        self.g_missing = Gauge("whiteeye_reconcile_missing", "기대했는데 안 온 경보 수", ["run_id", "day"], registry=self.registry)
+        self.g_duplicate = Gauge("whiteeye_reconcile_duplicate", "2번 이상 온 경보 수", ["run_id", "day"], registry=self.registry)
+        self.g_unexpected = Gauge("whiteeye_reconcile_unexpected", "기대하지 않은 경보 수", ["run_id", "day"],
                                   registry=self.registry)
+        self._label: str | None = None
         self._reset(None, None)
         self._publish()
 
@@ -125,10 +126,17 @@ class Reconciler:
         return Reconciled(self._n_expected - self._n_matched, self._n_duplicate, self._n_unexpected)
 
     def _publish(self) -> None:
+        """지금 재생하는 날의 값만 내보낸다. 날이 바뀌면 앞 날의 시계열을 지워서 경보(`max(...)`)는 지금 날만 보고,
+        날짜별 마감 점검은 Prometheus에 남은 앞 날의 마지막 값(`last_over_time`)으로 읽는다."""
+        label = self.day or ""
+        gauges = (self.g_missing, self.g_duplicate, self.g_unexpected)
+        if self._label is not None and self._label != label:
+            for g in gauges:
+                g.remove(self.run_id, self._label)
+        self._label = label
         r = self.result()
-        self.g_missing.labels(run_id=self.run_id).set(r.missing)
-        self.g_duplicate.labels(run_id=self.run_id).set(r.duplicate)
-        self.g_unexpected.labels(run_id=self.run_id).set(r.unexpected)
+        for g, v in zip(gauges, (r.missing, r.duplicate, r.unexpected)):
+            g.labels(run_id=self.run_id, day=label).set(v)
 
 
 async def run_audit(bus: Bus, log: AuditLog, run_id: str, group: str = AUDIT_GROUP,

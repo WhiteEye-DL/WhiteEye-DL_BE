@@ -232,7 +232,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         next_day = pd.Timestamp(engine().day) + pd.Timedelta(days=1)
         ok = [r for r in rows if (ts := pd.Timestamp(r["timestamp"])) <= cut and ts < next_day]
         if len(ok) != len(rows):
-            m.future_leak.labels(route=route).inc(len(rows) - len(ok))
+            m.future_leak.labels(route=route, day=engine().day).inc(len(rows) - len(ok))
         return ok
 
     # ---- 공통 ----
@@ -332,6 +332,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
             engine().load(body.day, body.start)
         except KeyError:
             raise HTTPException(404, "재생할 수 없는 날짜입니다")
+        m.watch_day(engine().day)
         await publish_pending()
         await broadcast()
         return snapshot()

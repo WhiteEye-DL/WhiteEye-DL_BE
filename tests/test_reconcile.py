@@ -52,8 +52,21 @@ def test_reconciler_sets_gauges():
     rc = Reconciler(_scores(), run_id="r")
     rc.observe(mark("03:00:00", 1))
     text = generate_latest(rc.registry).decode()
-    assert 'whiteeye_reconcile_missing{run_id="r"} 2.0' in text
-    assert 'whiteeye_reconcile_duplicate{run_id="r"} 0.0' in text
+    assert f'whiteeye_reconcile_missing{{day="{DAY}",run_id="r"}} 2.0' in text
+    assert f'whiteeye_reconcile_duplicate{{day="{DAY}",run_id="r"}} 0.0' in text
+
+
+def test_reconciler_drops_previous_day_series():
+    """날이 바뀌면 앞 날 시계열을 지운다 — 경보는 지금 날만, 앞 날 값은 Prometheus 기록(last_over_time)으로"""
+    rc = Reconciler(_scores(), run_id="r")
+    assert 'whiteeye_reconcile_missing{day="",run_id="r"} 0.0' in generate_latest(rc.registry).decode()
+    rc.observe(mark("03:00:00", 1))
+    text = generate_latest(rc.registry).decode()
+    assert 'day=""' not in text and f'day="{DAY}"' in text
+    rc.observe({"kind": "mark", "load": "N", "day": "2022-09-10", "t": "2022-09-10T01:00:00", "seq": 1, "n_sent": 0})
+    text = generate_latest(rc.registry).decode()
+    assert f'day="{DAY}"' not in text
+    assert 'whiteeye_reconcile_missing{day="2022-09-10",run_id="r"} 0.0' in text
 
 
 def _busy_day(n):

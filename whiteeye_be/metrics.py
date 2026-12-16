@@ -16,6 +16,9 @@ TICK_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5)
 HTTP_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2)     # 0.3이 경계 — 의견 저장 p95 SLO
 
 
+FUTURE_ROUTES = ("related", "snapshot")
+
+
 class Metrics:
     def __init__(self):
         r = self.registry = CollectorRegistry()
@@ -33,14 +36,18 @@ class Metrics:
                               buckets=HTTP_BUCKETS, registry=r)
         self.write_refused = Counter("whiteeye_write_refused", "공개 체험 모드에서 거절한 쓰기 요청 수(재생 조작 · 방문자 ID 없음)", ["route"],
                                      registry=r)
-        self.future_leak = Counter("whiteeye_future_leak", "응답 직전에 걸러 낸 미래 행 수 (0이어야 함)", ["route"],
-                                   registry=r)
+        self.future_leak = Counter("whiteeye_future_leak", "응답 직전에 걸러 낸 미래 행 수 (0이어야 함) — 불러온 날별",
+                                   ["route", "day"], registry=r)
         self.close_mismatch = Gauge("whiteeye_close_mismatch",
                                     "Kafka로 만든 확정 목록 vs close_queue 파일 tx_id 차이 수", ["day"], registry=r)
-        for route in ("related", "snapshot"):
-            self.future_leak.labels(route=route)
         for stage in ("publish", "apply", "broadcast"):
             self.tick.labels(stage=stage)
+
+    def watch_day(self, day: str | None) -> None:
+        """불러온 날의 미래 행 수를 0으로 미리 만든다 — 날짜별 마감 점검에서 「0」과 「값 없음」을 가른다"""
+        if day:
+            for route in FUTURE_ROUTES:
+                self.future_leak.labels(route=route, day=day)
 
 
 class ComplianceCollector:
