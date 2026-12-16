@@ -196,7 +196,7 @@ def collect_close(client, settings, audit_log, reconcile):
     metrics = client.get("/metrics").text
     assert f'whiteeye_close_mismatch{{day="{DAY}"}} 0.0' in metrics
     assert reconcile.registry.get_sample_value(
-        "whiteeye_reconcile_missing", {"run_id": settings.run_id},
+        "whiteeye_reconcile_missing", {"run_id": settings.run_id, "day": DAY},
     ) == 0
     return result.json()["items"], audit_log.tx_ids(settings.run_id)
 
@@ -254,4 +254,4 @@ def test_watermark_holds_while_scorer_down(served, settings_k20, tmp_path):
             assert client.get(f"/api/transactions/{future}/related").status_code == 404
             metrics = client.get("/metrics").text
             for route in ("snapshot", "related"):
-                assert f'whiteeye_future_leak_total{{route="{route}"}} 0.0' in metrics
+                assert f'whiteeye_future_leak_total{{day="{DAY}",route="{route}"}} 0.0' in metrics

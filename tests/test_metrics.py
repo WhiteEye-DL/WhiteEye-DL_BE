@@ -83,7 +83,7 @@ def test_future_leak_counted_and_dropped(client, served, monkeypatch):
     monkeypatch.setattr(client.app.state.index, "related", lambda *a, **kw: fake)
     body = client.get(f"/api/transactions/{anchor}/related").json()
     assert [x["row"]["tx_id"] for x in body["related"]] == [past]
-    assert value(client, r'whiteeye_future_leak_total\{route="related"\}') == 1
+    assert value(client, r'whiteeye_future_leak_total\{day="2022-09-09",route="related"\}') == 1
 
 
 def test_future_leak_counted_even_if_cut_is_wrong(client, served, monkeypatch):
@@ -102,7 +102,7 @@ def test_future_leak_counted_even_if_cut_is_wrong(client, served, monkeypatch):
     monkeypatch.setattr(client.app.state.index, "related", lambda *a, **kw: fake)
     body = client.get(f"/api/transactions/{anchor}/related").json()
     assert [x["row"]["tx_id"] for x in body["related"]] == [past]
-    assert value(client, r'whiteeye_future_leak_total\{route="related"\}') == 1
+    assert value(client, r'whiteeye_future_leak_total\{day="2022-09-09",route="related"\}') == 1
 
 
 def test_close_mismatch_zero_on_clean_run(client):
@@ -129,3 +129,11 @@ def test_close_mismatch_counts_difference(client, monkeypatch):
     st.engine.step(10_000)
     pump(client)
     assert value(client, r'whiteeye_close_mismatch\{day="2022-09-09"\}') == 1
+
+
+def test_future_leak_starts_at_zero_for_loaded_day(client):
+    """불러온 날의 미래 행 수가 0으로 먼저 생긴다 — 운영 상태 날짜별 마감 점검에서 「0」과 「값 없음」을 가른다"""
+    client.post("/api/replay/load", json={"day": DAY, "start": "12:00"})
+    got = samples(client)
+    for route in ("related", "snapshot"):
+        assert got[f'whiteeye_future_leak_total{{day="{DAY}",route="{route}"}}'] == 0
