@@ -102,6 +102,30 @@ def test_bad_file_stops_at_load(tmp_path, break_it, msg):
         load_research(tmp_path / "r")
 
 
+
+def test_pooled_eval_days_load(tmp_path):
+    """메인 실험(전체 은행 통합 학습 · 은행 시야 평가, spec v0.6.2) — 평가 구간 9/9~18"""
+    doc = _run("pooled-001-gine-gan", "pooled", "final")
+    for row in doc["metrics"] + doc["case_comparison"]:
+        row["bank_id"] = "001"
+    doc["manifest"]["bank_id"] = "001"
+    doc["metrics"][0]["day"], doc["metrics"][1]["day"] = "2022-09-09", "all"
+    doc["case_comparison"][0]["day"] = "2022-09-18"
+    _write(tmp_path / "r", "p", doc)
+    res = load_research(tmp_path / "r")
+    assert {m["day"] for m in res.metrics} == {"2022-09-09", "all"}
+    assert res.runs[0]["scenario"] == "pooled"
+
+
+@pytest.mark.parametrize("day", ["2022-09-06", "2022-09-19", "all"])
+def test_case_day_outside_eval_rejected(tmp_path, day):
+    doc = _run()
+    doc["case_comparison"][0]["day"] = day
+    _write(tmp_path / "r", "a", doc)
+    with pytest.raises(ResearchResultsError, match="case_comparison"):
+        load_research(tmp_path / "r")
+
+
 def test_duplicate_run_id_rejected(tmp_path):
     _write(tmp_path / "r", "a", _run())
     _write(tmp_path / "r", "b", _run())

@@ -1,4 +1,4 @@
-# API 계약 v3.11 (2026-12-16)
+# API 계약 v3.12 (2026-12-16)
 
 화면(FE)과 서버(BE), 모델(AI)이 서로 기다리지 않고 일하기 위한 약속입니다. 바꿀 때는 버전을 올리고 맨 아래 변경 이력에 남깁니다.
 
@@ -187,7 +187,8 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 공통 연동 명세 INTERFACE §7-3의 `manifest` · `metrics` · `case_comparison`을 **계산 없이 그대로** 내줍니다. AI가 미리 만든 결과 파일을 `WHITEEYE_RESEARCH_DIR` 폴더에 두면 서버가 시작할 때 읽습니다.
 
 - 결과 묶음(run) 하나 = 파일 3개. AI `docs/result_contract`와 같은 배치 두 가지를 읽습니다: `<이름>.manifest.json` · `<이름>.metrics.json` · `<이름>.case_comparison.json`, 또는 `<폴더>/manifest.json` · `metrics.json` · `case_comparison.json` ([예시 묶음](mock/research/), 공통 명세 예시를 나눈 것).
-- 시작할 때 공통 명세 스키마(`whiteeye_be/vendor/spec_schemas/`, github.io `dd99e08`)로 검사합니다. 정해진 칸 밖의 값(정답 라벨 · 패턴 ID 포함), 정수 은행 ID, manifest와 다른 `run_id` · `bank_id` · `scenario` · `model_id` · `status`, C-ref가 아닌 행의 `rank_global`, 빠진 묶음 파일, 겹치는 `run_id`가 있으면 **서버를 띄우지 않습니다**. AI fixture 4세트와 12/12 예비 결과(`prelim_070`, A · B1)가 통과하는 것을 확인했습니다.
+- 시작할 때 공통 명세 스키마(`whiteeye_be/vendor/spec_schemas/`, 공통 명세 v0.6.2)로 검사합니다. 정해진 칸 밖의 값(정답 라벨 · 패턴 ID 포함), 정수 은행 ID, manifest와 다른 `run_id` · `bank_id` · `scenario` · `model_id` · `status`, C-ref가 아닌 행의 `rank_global`, 빠진 묶음 파일, 겹치는 `run_id`가 있으면 **서버를 띄우지 않습니다**. AI fixture 4세트와 12/12 예비 결과(`prelim_070`, A · B1)가 통과하는 것을 확인했습니다.
+- `scenario`는 `A` · `B1` · `C-ref` · `pooled`(전체 은행 통합 학습 · 은행 시야 평가 = 메인 실험, v3.12), `day`는 검증 9/7 · 9/8 · 평가 9/9~18 · `all`(지표만)을 받습니다.
 - compose에서는 호스트 폴더 `${WHITEEYE_RESEARCH_HOST_DIR:-./data/research}`를 `api`에만 읽기 전용(`/research`)으로 붙입니다. 결과 파일을 그 폴더에 두고 `api`를 다시 띄우면 됩니다(`down -v`로 지워지지 않음).
 - `WHITEEYE_RESEARCH_DIR`이 없으면 세 경로 모두 빈 목록입니다. 화면은 결과가 없거나 `status = not_run`이면 N/A로 표시하고 가짜 수치로 채우지 않습니다. `preliminary`는 「예비」로 표시합니다.
 - 조건(쿼리)은 모두 선택이고 같은 값인 행만 남깁니다. 정렬은 묶음 이름 순 → 파일 안 순서입니다.
@@ -265,5 +266,6 @@ WebSocket 메시지이자 재생 관련 REST의 응답입니다. 예시: [`mock/
 | v3.7 | 2026-12-12 | 이성진 | 담당자 의견과 마감 기록을 시야(`view_bank`)와 함께 저장 — 검토 목록의 `review` · 의견 목록 · 이력 · 보고서 1판 · 준법감시 지표가 지금 시야 것만 씀(#33 남은 일, 예전 행은 전체 시야). 전체 시야 의견만 있는 거래는 070에서 의견을 새로 남겨야 보고서를 만들 수 있음. 경로 · 키 변화 없음 |
 | v3.8 | 2026-12-14 | 이성진 | 다음 날을 불러온 뒤 지난 날 거래를 열거나 의견을 저장하면 `visible_until` · `as_of`가 그 거래 날의 끝(#38 리뷰). 검증기를 AI `main`(b8f64cf)으로 갱신, 템플릿 ④ 문장 이름을 「금액 급증」으로 되돌림. 경로 · 키 변화 없음 |
 | v3.10 | 2026-12-15 | 이성진 | 공개 체험 모드에서 키 · 방문자 ID 없는 조회는 발표자 공간 대신 빈 공간(코덱스 검토). 평소 모드 · 경로 · 키 변화 없음 |
-| **v3.11** | 2026-12-16 | 이성진 | 공개 체험 WebSocket의 검토 표시를 비움. 저장본이 없는 거래의 503 응답에 담당자 판단 · 보고서 작성 가능 안내 |
+| v3.11 | 2026-12-16 | 이성진 | 공개 체험 WebSocket의 검토 표시를 비움. 저장본이 없는 거래의 503 응답에 담당자 판단 · 보고서 작성 가능 안내 |
+| **v3.12** | 2026-12-16 | 이성진 | 연구 결과 파일에 메인 실험 조건 `scenario = pooled`와 평가 구간 날짜 9/9~18 허용(공통 명세 v0.6.2). 시연 은행 001 결과를 싣기 위함. 경로 · 키 변화 없음, 기존 파일 그대로 유효 |
 | **v3.9** | 2026-12-15 | 이성진 | 공개 체험 모드(`WHITEEYE_PUBLIC_DEMO` · `WHITEEYE_ADMIN_TOKEN`, 헤더 `X-WhiteEye-Admin-Token` · `X-WhiteEye-Visitor`) — 외부 공개 시연에서 재생은 발표자만, 의견 · 보고서는 방문자별(양대천 12/15 요청 · 청중 체험). 기본은 꺼짐이라 경로 · 키 변화 없음 |
