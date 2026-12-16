@@ -247,7 +247,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         return rows
 
     def snapshot(who: str | None = None) -> dict:
-        """재생 상태. 실시간 방송(WebSocket)은 모두가 같이 보므로 발표자 공간(None)의 의견 표시를 쓴다."""
+        """요청의 저장 공간에 맞춰 검토 표시를 붙인 재생 상태."""
         e = engine()
         s = e.snapshot()
         cut = e.cut
@@ -256,6 +256,10 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         with_reviews(s["queue_top"], e.day, who)
         with_reviews(s["rule_outside_recent"], e.day, who)
         return s
+
+    def broadcast_snapshot() -> dict:
+        # 공개 방송은 누구나 받을 수 있으므로 개인별 검토 표시는 인증된 REST 조회에서 읽는다.
+        return snapshot(ANON_SPACE if settings.public_demo else None)
 
     async def publish_pending() -> None:
         e = engine()
@@ -269,7 +273,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         if not app.state.clients:
             return
         t0 = time.perf_counter()
-        msg = snapshot()
+        msg = broadcast_snapshot()
         for ws in list(app.state.clients):
             try:
                 await ws.send_json(msg)
@@ -425,6 +429,8 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
         facts = facts_at_cut(tx_id)
         out = assist(facts, app.state.generator, laws=app.state.laws)
         if out["status"] == "failed" and out.get("reason") == "생성 결과 없음":
+            if app.state.generator.mode == "stored":
+                raise HTTPException(503, "이 거래에 준비된 분석 의견 저장본이 없어요. 담당자 판단을 저장하고 보고서를 작성할 수 있어요.")
             raise HTTPException(503, f"심사 의견을 만들 수 없습니다(생성 방식: {app.state.generator.mode})")
         app.state.assists.add(tx_id, out, facts["view_bank"], who)
         return public_assist(out)
@@ -526,7 +532,7 @@ def create_app(settings: Settings, bus: Bus | None = None, start_ticker: bool = 
     @app.websocket("/ws/replay")
     async def ws_replay(ws: WebSocket):
         await ws.accept()
-        await ws.send_json(snapshot())
+        await ws.send_json(broadcast_snapshot())
         app.state.clients.add(ws)
         try:
             while True:
