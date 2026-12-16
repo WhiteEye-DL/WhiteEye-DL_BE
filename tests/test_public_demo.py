@@ -200,6 +200,23 @@ def test_compliance_counts_presenter_space_only(pub):
     assert reviews == []
 
 
+def test_public_broadcast_keeps_presenter_reviews_in_their_rest_space(pub):
+    tx = close_day(pub)
+    assert review(pub, tx, ADMIN).status_code == 201
+    presenter = pub.get("/api/replay/state", headers=ADMIN).json()
+    assert any(row["tx_id"] == tx and row["review"] for row in presenter["queue_top"])
+
+    def has_no_reviews(snapshot):
+        assert any(row["tx_id"] == tx for row in snapshot["queue_top"])
+        assert all(row["review"] is None for row in snapshot["queue_top"] + snapshot["rule_outside_recent"])
+
+    with pub.websocket_connect("/ws/replay") as ws:
+        has_no_reviews(ws.receive_json())
+        assert pub.post("/api/replay/speed", json={"minutes_per_sec": 1}, headers=ADMIN).status_code == 200
+        update = ws.receive_json()
+        assert update["speed"] == 1
+        has_no_reviews(update)
+
 # ---- 읽기 · 방송 · 지표 ----
 
 def test_reads_and_broadcast_still_work(pub):

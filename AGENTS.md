@@ -35,7 +35,7 @@ WhiteEye 팀의 백엔드 담당자와 작업을 이어받는 도구가 구현 �
 | 서비스 구상 (spec, 최상위 기준) | `../../docs/서비스_구상_이상거래_모니터링.md` (v2.1) | git 밖 로컬 폴더. 통과 조건은 7-6 |
 | 구현 계획 (Task 목록) | `../../docs/superpowers/plans/2026-12-08-monitoring-mvp.md` | git 밖. Task마다 파일 · 인터페이스 · 테스트가 있음 |
 | 공통 개발 명세 (팀 기준) | [WhiteEye-DL.github.io `docs/common-spec` › spec/](https://github.com/WhiteEye-DL/WhiteEye-DL.github.io/tree/docs/common-spec/spec) | 연동 형식(CaseFacts · 심사 의견 · 보고서)은 INTERFACE_SPEC, 결정은 DECISIONS. Notion · Slack과 다르면 이 폴더를 따름 |
-| API 계약 | `docs/API.md` (v3.7) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
+| API 계약 | `docs/API.md` (v3.11) · 응답 예시 `docs/mock/*.json` | FE와의 약속. 키를 바꾸면 변경 이력 버전 올리고 FE에 알림 |
 | **운영 설계 (Kafka · Prometheus · Grafana)** | `docs/운영_설계.md` | 6b~6i 구현 기준. 저장소 안이라 어디서든 보임 |
 | 진행 장부 | `.superpowers/sdd/2026-12-08-monitoring-mvp/progress.md` | git에서 제외됨(로컬만). 아래 4절에 요약을 옮겨 둠 |
 

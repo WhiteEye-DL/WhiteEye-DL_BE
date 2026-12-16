@@ -111,7 +111,11 @@ def test_stored_generator_without_file_is_503(serve_dir, tmp_path):
     app = create_app(s, bus=MemoryBus(), start_ticker=False, start_consumers=False)
     with TestClient(app) as c:
         tx = _first(c)
-        assert c.post(f"/api/transactions/{tx}/review-assist").status_code == 503
+        response = c.post(f"/api/transactions/{tx}/review-assist")
+        assert response.status_code == 503
+        assert "준비된 분석 의견 저장본이 없어요" in response.json()["detail"]
+        assert c.post("/api/reviews", json={"tx_id": tx, "opinion": "investigate", "reason": "거래 근거 확인"}).status_code == 201
+        assert c.post("/api/reports", json={"tx_id": tx}).status_code == 201
 
 
 def test_report_uses_validated_assist(client):
