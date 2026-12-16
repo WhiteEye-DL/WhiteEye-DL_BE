@@ -278,15 +278,21 @@ def _accounts(facts: CaseFacts) -> set[str]:
     return {a for tx in facts.txs().values() for a in (tx.sender, tx.receiver) if a}
 
 
-def _bank_key(b: str) -> str:
-    """은행 번호 비교용 — 원본 문자열 '070'과 계좌 앞자리 '70'을 같은 은행으로 본다."""
-    return b.lstrip("0") or "0"
+def _same_bank(written: str, known: str) -> bool:
+    """글에 쓴 은행 번호가 사례 값(known)과 같은 은행인가.
+
+    원본 은행 ID는 앞자리 0까지 문자열로 구분한다(HI-Small에 012와 0012, 010과 0010이 따로 있다).
+    그래서 원본 문자열끼리는 정확히 같아야 한다. 사례 값이 정수로 바꾼 계좌 키 앞자리(예 '70')라 0이
+    이미 없을 때만 글 쪽의 앞자리 0을 무시한다('070' → '70')."""
+    if written == known:
+        return True
+    return known == (known.lstrip("0") or "0") and (written.lstrip("0") or "0") == known
 
 
 def _case_bank(b: str, facts: CaseFacts) -> bool:
     """사례 어느 계좌의 은행이거나, 이 사례를 만든 은행 시야(view_bank)인가."""
     banks = {a.split(":", 1)[0] for a in _accounts(facts)} | ({facts.view_bank} if facts.view_bank else set())
-    return _bank_key(b) in {_bank_key(x) for x in banks}
+    return any(_same_bank(b, x) for x in banks)
 
 
 def _account_spans(text: str, accounts: set[str]) -> list[tuple[int, int, str, str | None]]:
@@ -440,7 +446,7 @@ def check_statement(text: str, refs: list[str], facts: CaseFacts, where: str, re
         # 속성: 은행 번호 · 결제 방식
         banks = {tx.sender.split(":", 1)[0], tx.receiver.split(":", 1)[0]}
         for s, _e, b in bank_spans:
-            if cs <= s < ce and b not in banks:
+            if cs <= s < ce and not any(_same_bank(b, x) for x in banks):
                 res.add("ATTR_MISMATCH", where, f"{subj} 의 은행은 {sorted(banks)} 인데 {b} 로 씀",
                         expected=sorted(banks), found=f"{b}번 은행")
         clause_raw = text[cs:ce]
