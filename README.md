@@ -2,7 +2,7 @@
 
 # ⚙️ WhiteEye-DL_BE
 
-**과거 거래 재생 · 오늘 검토 목록 · 의견 기록 API**
+**과거 거래 재생 · 오늘 검토 목록 · 근거 · 분석 의견 · 모의 보고서 API · 관측**
 
 ![기간](https://img.shields.io/badge/%EA%B8%B0%EA%B0%84-2026.12.08%20~%2012.18-0A0A0A?style=flat-square) ![역할](https://img.shields.io/badge/%EB%8B%B4%EB%8B%B9-%EC%84%9C%EB%B9%84%EC%8A%A4-FF5A4E?style=flat-square) ![branch](https://img.shields.io/badge/PR-main%20%E2%86%90%20feat%2F-6B6B6B?style=flat-square)
 
@@ -10,13 +10,15 @@
 
 [![CI](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/actions/workflows/ci.yml)
 
-[모니터링 시안](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
+[서비스 화면](https://whiteeye-six.vercel.app/) · [프로젝트 안내](https://whiteeye-dl.github.io/) · [조직](https://github.com/WhiteEye-DL) · [AI](https://github.com/WhiteEye-DL/WhiteEye-DL_AI) · [FE](https://github.com/WhiteEye-DL/WhiteEye-DL_FE)
 
 </div>
 
 ---
 
-AI 저장소에서 미리 계산한 **거래별 위험점수**로 **오늘 검토 목록(상위 K건)**, **관련 거래(근거)**, **담당자 의견 기록**을 내려주는 백엔드예요.
+AI 저장소에서 미리 계산한 **거래별 위험점수**로 **오늘 검토 목록(상위 K건)**, **관련 거래 · 거래 사실(근거)**, **법령 RAG 분석 의견**, **담당자 의견**, **모의 의심거래 보고서**를 내려주는 백엔드예요.
+
+> ✅ **프로젝트 종료(2026-12-18)** — 최종 시연은 001 은행 2022-09-09 하루(거래 11,384건 → 검토 목록 500건, GINe+GAN 점수)였어요. 재생 누락 · 중복 · 다음 날 거래 0건, 분석 의견 저장본 20/20 검증 통과. 실행법과 확인한 값은 [`docs/시연.md`](docs/시연.md). 테스트 259개(main 4d8a010).
 
 > ⚠️ 위험점수는 **검토 우선순위용**이에요. 범죄 확률이나 확정 판정이 아니고, 최종 판단은 담당자가 합니다.
 
@@ -45,7 +47,7 @@ flowchart LR
 
 ## 🔌 API
 
-**FE 연동 기준은 [`docs/API.md` v3.8](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. FE 6개 화면이 이 API에 연결돼 있고, BE가 없으면 화면이 시연 데이터로 돌면서 「시연 데이터」로 표시해요. 실행 중인 서버의 `/docs`(Swagger)에서도 경로와 응답 예시를 볼 수 있어요.
+**FE 연동 기준은 [`docs/API.md` v3.12](docs/API.md)**과 [`docs/mock/`의 응답 예시](docs/mock/)예요. FE 6개 화면이 이 API에 연결돼 있고, BE가 없으면 화면이 시연 데이터로 돌면서 「시연 데이터」로 표시해요. 실행 중인 서버의 `/docs`(Swagger)에서도 경로와 응답 예시를 볼 수 있어요.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
@@ -59,7 +61,8 @@ flowchart LR
 | `GET /api/transactions/{tx_id}/case-facts` | 심사 사실 묶음(CaseFacts) |
 | `GET` · `POST /api/transactions/{tx_id}/review-assist` | 분석 의견 초안(템플릿 · 저장본). 검증을 통과한 문장만, 막힌 문장은 위치와 오류 코드만 |
 | `POST /api/reports` · `PUT /api/reports/{id}` · `GET …/versions` | 모의 보고서 초안 · 수정(새 버전) · 버전 목록 |
-| `GET /api/research/runs` · `/metrics` · `/case-comparison` | 연구 결과 파일 읽기 전용(실행 목록 · 지표 · 사례 비교) |
+| `GET /api/research/runs` · `/metrics` · `/case-comparison` | 연구 결과 파일 읽기 전용(실행 목록 · 지표 · 사례 비교, 평가 구간 9/9~18 `pooled`) |
+| `GET /api/transactions/{tx_id}/report` | 지금 은행 시야로 만든 그 거래 보고서의 최신 버전 |
 
 - 담당자 의견: `priority_report`(우선 보고 검토) · `investigate`(추가 조사) · `exclude`(제외). **사유는 꼭 적어야 해요.**
 - 위험 점수는 검토 우선순위용이에요. 확정 판정이 아니에요.
@@ -87,7 +90,7 @@ docker compose down              # 데이터 볼륨을 유지한 채 끄기
 
 관측 설계 · SLO · 알림은 [`docs/운영_설계.md`](docs/운영_설계.md), 알림 대응은 [`docs/runbook.md`](docs/runbook.md), 측정 · 개선 기록은 [`docs/운영기록.md`](docs/운영기록.md).
 
-`prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. [Task 6c](https://github.com/WhiteEye-DL/WhiteEye-DL_BE/pull/12)의 Compose 기본 구성은 Kafka·scorer·audit·API를 실행하고, Task 6d에 관측 구성이 추가됩니다.
+`prep`은 서빙 파일이 없을 때 한 번 실행돼요. `WHITEEYE_K`를 지정하지 않으면 기본 Compose는 하루 20건으로 실행해요. `.env.example`을 `.env`로 복사하면 파일에 설정된 500건을 사용해요. Compose는 틱 단위 분산 추적(`WHITEEYE_TRACING`, Task 6i)을 켜 둬요.
 
 **발표 시연(화면 · 실제 데이터 포함)** 은 [`docs/시연.md`](docs/시연.md)를 따라 실행해요.
 
@@ -127,7 +130,7 @@ python -m uvicorn whiteeye_be.api:app --port 8000
 
 버전이 붙은 전달 파일을 빌드에 사용할 때는 `--inputs` 폴더에 거래를 `raw.parquet`, 점수를 `scores.parquet`, 모의 규칙 결과를 `rule_hits.parquet` 이름으로 배치해요. `--out` 폴더에는 위 표의 서빙 파일이 생성돼요.
 
-### 9월 7일 LightGBM 예비 점수 샘플
+### 9월 7일 LightGBM 예비 점수 샘플 (12/12 연동 검증용 · 최종 시연 아님)
 
 팀 공통 데이터의 `service_sample_val0907` 폴더를 로컬에 받은 뒤 서빙 빌드 입력으로 변환해요.
 
@@ -148,7 +151,7 @@ python -m whiteeye_be.prepare_model_sample --source data/service_sample_val0907 
 | API | FastAPI · uvicorn · pydantic v2 |
 | 데이터 | pandas · pyarrow(parquet) · numpy |
 | 저장 | SQLite (의견 · 이력) |
-| 테스트 · CI | pytest · GitHub Actions (PR마다 단위 테스트와 실제 Kafka 통합 테스트) |
+| 테스트 · CI | pytest 259개 · GitHub Actions (PR마다 단위 테스트와 실제 Kafka 통합 테스트) |
 | 메시지 | Kafka 4.3.1 (KRaft, Docker) · aiokafka |
 | 관측 | Prometheus 3.16 (SLO 기록 규칙 · burn rate 알림, promtool 단위 테스트) · Grafana 13.4 · kafka-exporter |
 | 준법감시 · 업무 알림 | Grafana · Prometheus · Alertmanager (Slack 웹훅 연결 가능) |
@@ -180,7 +183,9 @@ cp .env.example .env     # Compose 설정을 바꿀 때만 복사해요
 | `WHITEEYE_AUDIT_DB` | audit 기록 SQLite | `data/audit.sqlite` |
 | `WHITEEYE_RUN_ID` | 토픽 이름 앞부분 (`<run_id>.transactions` · `.alerts`) | `whiteeye` |
 | `WHITEEYE_REVIEW_GENERATOR` | 심사 의견 생성 방식 `template` · `stored` (유료 LLM API 없음) | `template` |
-| `WHITEEYE_REVIEW_STORE` | `stored`가 읽을 `<case_id>.json` 폴더(은행 시야는 그 아래 `view-070/`) | `data/review_opinions` |
+| `WHITEEYE_REVIEW_STORE` | `stored`가 읽을 `<case_id>.json` 폴더(은행 시야는 그 아래 `view-<은행>/`, 예: `view-001/`) | `data/review_opinions` |
+| `WHITEEYE_RESEARCH_DIR` | 연구 결과 묶음(manifest · metrics · case_comparison) 폴더. 없으면 연구 결과 API가 빈 목록 | 없음 |
+| `WHITEEYE_TRACING` | `on`이면 OpenTelemetry 추적(Compose 기본 on) | `off` |
 | `WHITEEYE_LAWS_PATH` | 법령 조각 `laws.jsonl` 경로 (팀 드라이브 가공 데이터, 커밋 금지). `stored`는 필수 — 없으면 서버가 시작하지 않아요 | 없음 |
 | `WHITEEYE_PUBLIC_DEMO` | `1`이면 공개 체험 모드 — 재생 조작은 발표자만, 의견 · 보고서는 방문자(브라우저)마다 따로 저장해요([docs/시연.md](docs/시연.md) 5절) | `0` |
 | `WHITEEYE_ADMIN_TOKEN` | 발표자 키. 이 값을 `X-WhiteEye-Admin-Token` 헤더로 보낸 요청은 재생을 조작하고 발표자 공간에 써요(커밋 금지) | 없음 |
